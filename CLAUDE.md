@@ -107,6 +107,9 @@ bin/delegate -m local-small "Rename myMachine to yoga2019 everywhere in these fi
 
 ## NixMass as it is today
 
+- `STARTUP.md` (repo root): the user's install guide, from pre-wipe exports
+  to first boot and the recompile workflow. Keep it in step when a command,
+  host name or install step changes.
 - `flake.nix`: flake-parts + `import-tree ./modules`. **Every `.nix` file under
   `modules/` is a flake-parts module and is loaded automatically.** There is no
   import list to update; a file that exists is live. A non-module `.nix` file
@@ -199,6 +202,10 @@ bin/delegate -m local-small "Rename myMachine to yoga2019 everywhere in these fi
   network, written by `sudo nixmass-wifi-export` (`packages.wifi-export`) and
   installed into `/var/lib/iwd` by `sudo nixmass-wifi-unlock` once per machine.
   It is absent until the user creates and commits it.
+  `nixmass-passphrase [n]` (`packages.passphrase`, `features/passphrase.nix`)
+  prints a random passphrase for these bundles from Spanish, French, Italian,
+  Portuguese, Romanian and English words, accents removed (about 13.5 bits a
+  word).
 - `modules/users/plswork.nix`: `flake.nixosModules.user-plswork`.
 - This machine's Nix daemon has `max-jobs = 1`. Never run two `nix build`s at
   once here: they deadlock waiting on each other. Evaluations are fine.
