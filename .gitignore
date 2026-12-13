@@ -1,0 +1,9 @@
+# nested project repo (own jj/git history, own remote)
+/NixMass/
+
+.direnv/
+result
+result-*
+.aider*
+!.aider.conf.yml
+.claude/settings.local.json

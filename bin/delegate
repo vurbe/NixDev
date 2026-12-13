@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# delegate: hand one bounded, single-focus edit to aider (a cheaper model).
+#
+#   bin/delegate [-C repo] [-m model] [-r readonly-file]... <task | @taskfile> <file>...
+#
+#   -C repo   repo aider works in (default: NixMass). Must be a colocated jj repo.
+#   -m model  LiteLLM model name (default: auto-code, the router picks a tier).
+#             e.g. local-small, claude-haiku, claude-sonnet. List: harness models
+#   -r file   context aider may read but not edit (repeatable)
+#   <file>    files aider may edit, relative to the repo. It edits only these.
+#
+# aider never commits; the result is left in the jj working copy. The script
+# prints the diff stat and nixfmt status afterwards. Review with `jj diff`,
+# undo with `jj restore <file>` (or `jj undo` if nothing else happened since).
+#
+# Goes through ~/Projects/MarkovDiedSoICanChain/bin/aid (starts the LiteLLM
+# harness if needed). Override with AID_BIN; falls back to plain `aider`.
+set -euo pipefail
+ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+AID="${AID_BIN:-$HOME/Projects/MarkovDiedSoICanChain/bin/aid}"
+
+repo="$ROOT/NixMass" model="auto-code" reads=()
+while getopts "C:m:r:h" o; do
+  case "$o" in
+    C) repo="$(cd "$OPTARG" && pwd)" ;;
+    m) model="$OPTARG" ;;
+    r) reads+=(--read "$OPTARG") ;;
+    *) sed -n '2,18p' "$0"; exit 2 ;;
+  esac
+done
+shift $((OPTIND - 1))
+[[ $# -ge 2 ]] || { sed -n '2,18p' "$0"; exit 2; }
+
+task="$1"; shift
+if [[ "$task" == @* ]]; then task="$(cat "${task#@}")"; fi
+[[ -n "$task" ]] || { echo "delegate: empty task" >&2; exit 2; }
+
+cd "$repo"
+[[ -d .git ]] || { echo "delegate: $repo is not a colocated jj/git repo" >&2; exit 2; }
+jj st >/dev/null # snapshot first, so aider's edits are a separate, undoable step
+
+# Keep aider's own files out of the repo (jj would snapshot them otherwise).
+state="${XDG_STATE_HOME:-$HOME/.local/state}/nixdev-delegate/$(basename "$repo")"
+mkdir -p "$state"
+grep -qxF '.aider*' .git/info/exclude 2>/dev/null || echo '.aider*' >> .git/info/exclude
+
+args=(
+  --message "$task"
+  --yes-always --no-stream --no-pretty
+  --no-auto-commits --no-dirty-commits --no-gitignore
+  --no-suggest-shell-commands --no-detect-urls --no-restore-chat-history
+  --chat-history-file "$state/chat.md"
+  --input-history-file "$state/input.history"
+  --llm-history-file "$state/llm.log"
+  "${reads[@]}" "$@"
+)
+
+rc=0
+if [[ -x "$AID" ]]; then
+  "$AID" "$model" "${args[@]}" || rc=$?
+else
+  echo "delegate: $AID not found, using plain aider" >&2
+  aider "${args[@]}" || rc=$?
+fi
+
+printf '\n== delegate: aider exit %s; working-copy changes in %s\n' "$rc" "$repo"
+jj diff --stat
+mapfile -t nixfiles < <(jj diff --name-only | grep '\.nix$' || true)
+existing=()
+for f in "${nixfiles[@]}"; do [[ -f "$f" ]] && existing+=("$f"); done
+if ((${#existing[@]})) && command -v nixfmt >/dev/null 2>&1; then
+  nixfmt --check "${existing[@]}" && echo "nixfmt: ok" || echo "nixfmt: needs formatting"
+fi
+exit "$rc"

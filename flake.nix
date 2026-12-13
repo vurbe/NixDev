@@ -1,0 +1,74 @@
+{
+  description = "NixDev: workspace tooling for developing the NixMass multi-system flake";
+
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+
+    # MCP server: real package/option/version data instead of guessed attr names.
+    # Not following our nixpkgs on purpose: it carries its own FastMCP 4 stack.
+    mcp-nixos.url = "github:utensils/mcp-nixos";
+
+    # Build Claude Code plugins (skills, agents, LSP) as Nix derivations.
+    claude-nix = {
+      url = "github:arianvp/claude-nix";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+
+    # Prebuilt nix-locate database ("which package ships this file?").
+    nix-index-database = {
+      url = "github:nix-community/nix-index-database";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+  };
+
+  outputs =
+    inputs@{ self, nixpkgs, ... }:
+    let
+      systems = [
+        "x86_64-linux"
+        "aarch64-linux"
+        "x86_64-darwin"
+        "aarch64-darwin"
+      ];
+      forAllSystems =
+        f:
+        nixpkgs.lib.genAttrs systems (
+          system:
+          f rec {
+            inherit system;
+            pkgs = nixpkgs.legacyPackages.${system};
+            claudeLib = inputs.claude-nix.lib.${system};
+            mcpNixos = inputs.mcp-nixos.packages.${system}.default or pkgs.mcp-nixos;
+            nixIndex = inputs.nix-index-database.packages.${system}.nix-index-with-db;
+            plugin = import ./nix/claude-plugin.nix { inherit pkgs claudeLib; };
+          }
+        );
+    in
+    {
+      packages = forAllSystems (
+        {
+          claudeLib,
+          mcpNixos,
+          plugin,
+          ...
+        }:
+        {
+          # Used by .mcp.json: `./bin/nx run .#mcp-nixos`
+          mcp-nixos = mcpNixos;
+
+          # The Nix-built Claude plugin (nixd LSP + nix skills/agent/command).
+          claude-plugin = plugin;
+
+          # Fully pinned Claude Code from nixpkgs with the plugin loaded:
+          # `nx run .#claude-pinned`. The dev shell instead wraps the host `claude`.
+          claude-pinned = claudeLib.mkClaude { plugins = [ plugin ]; };
+        }
+      );
+
+      devShells = forAllSystems (args: {
+        default = import ./nix/devshell.nix args;
+      });
+
+      formatter = forAllSystems ({ pkgs, ... }: pkgs.nixfmt-tree);
+    };
+}

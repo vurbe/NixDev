@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# nx: run nix against the source jj tracks, without Nix's git fetcher.
+#
+#   nx build .#foo            any nix command; `.` / `.#attr` mean "this jj repo"
+#   nx flake check
+#   nx develop
+#   nx -r @- build .#foo      same, but for another revision (any jj revset)
+#   nx -C NixMass eval .#nixosConfigurations --apply builtins.attrNames
+#   nx flake update [input]   runs on a scratch copy, then writes flake.lock back
+#   nx --src [-r rev]         just print the store path of the exported source
+#
+# How: `jj file list` (which also snapshots the working copy) gives the tracked
+# files; they are copied to a scratch dir and added to the store as a plain
+# directory, and `.` is rewritten to `path:/nix/store/...-source`. So:
+#   - git is never consulted (works with SHA-256 repos, colocated or not)
+#   - only tracked files are copied: no .jj, .git, ignored or nested repos
+#   - new files are seen immediately, there is no "dirty tree" warning, and
+#     the eval cache works because the source is content-addressed
+# Needs only jj, tar and nix, so it also works before the dev shell exists.
+set -euo pipefail
+
+repo="" rev="" print_src=0
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -C) repo="$2"; shift 2 ;;
+    -r) rev="$2"; shift 2 ;;
+    --src) print_src=1; shift ;;
+    -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
+    *) break ;;
+  esac
+done
+[[ -n "$repo" ]] && cd "$repo"
+root="$(jj root 2>/dev/null)" || { echo "nx: not inside a jj repo: $PWD" >&2; exit 2; }
+cd "$root"
+
+# export <dir>: materialize the tracked tree of $rev (default: working copy).
+export_tree() {
+  local dest="$1"
+  if [[ -z "$rev" ]]; then
+    jj file list | tar -cf - -T - | tar -xf - -C "$dest"
+  else
+    local mode path
+    while IFS=' ' read -r mode path; do
+      mkdir -p "$dest/$(dirname "$path")"
+      jj file show -r "$rev" -- "$path" > "$dest/$path"
+      if [[ "$mode" == x ]]; then chmod +x "$dest/$path"; fi
+    done < <(jj file list -r "$rev" -T 'if(executable, "x", "-") ++ " " ++ path ++ "\n"')
+  fi
+}
+
+tmp="$(mktemp -d "${TMPDIR:-/tmp}/nx.XXXXXX")"
+trap 'rm -rf "$tmp"' EXIT
+mkdir "$tmp/source"
+export_tree "$tmp/source"
+
+# Lock-file changes must land in the repo, and the store is read-only: run
+# these in the scratch copy (a plain directory, so `.` is a path flake there).
+if [[ "${1:-}" == flake && ( "${2:-}" == lock || "${2:-}" == update ) ]]; then
+  [[ -z "$rev" ]] || { echo "nx: cannot update the lock of a past revision" >&2; exit 2; }
+  (cd "$tmp/source" && nix "$@")
+  if ! cmp -s "$tmp/source/flake.lock" "$root/flake.lock"; then
+    cp "$tmp/source/flake.lock" "$root/flake.lock"
+    echo "nx: flake.lock updated in $root" >&2
+  fi
+  exit 0
+fi
+
+src="$(nix store add --name source "$tmp/source")"
+if ((print_src)); then echo "$src"; exit 0; fi
+[[ $# -gt 0 ]] || { sed -n '2,19p' "$0"; exit 2; }
+
+args=() hit=0
+for a in "$@"; do
+  if [[ "$a" == "--" ]]; then hit=2; fi # leave program args after -- alone
+  if ((hit < 2)) && [[ "$a" == "." || "$a" == ".#"* ]]; then
+    args+=("path:$src${a#.}"); hit=1
+  else
+    args+=("$a")
+  fi
+done
+# No explicit `.`: these commands default to the flake in cwd, so name it.
+if ((hit == 0)); then
+  case "$1 ${2:-}" in
+    "flake check"|"flake show"|"flake metadata"|"flake info")
+      args=("$1" "$2" "path:$src" "${@:3}") ;;
+    build\ *|develop\ *|run\ *)
+      args=("$1" "path:$src" "${@:2}") ;;
+  esac
+fi
+
+rm -rf "$tmp"; trap - EXIT
+exec nix "${args[@]}"
