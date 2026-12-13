@@ -54,9 +54,14 @@ pkgs.mkShell {
     difftastic
     tack # NixMass pins its inputs with tack (.tack/), not flake.lock
 
+    # --- Shell scripts (bin/*, and the ones baked into NixMass features) ---
+    shellcheck # writeShellApplication runs it at build time; run it first
+    shfmt
+
     # --- Language toolchains ---
     uv
-    bun
+    bun # also runs the MCP server in mcp/
+    typescript # tsc: type-checks mcp/ (also a flake check)
     nodejs # ECC plugin hooks are node scripts
 
     claude

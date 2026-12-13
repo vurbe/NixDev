@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# sizes: line count of every code file jj tracks in the workspace and in
+# NixMass; fails when one is over the limit.
+#
+#   bin/sizes              files over 500 lines (exit 1 if there are any)
+#   bin/sizes --limit 300  another limit
+#   bin/sizes --json       {"limit":500,"over":[{"path","lines"}],"largest":[...]}
+#                          (the contract is sizesJson in mcp/contracts.ts)
+#
+# Counted: .nix .sh .ts .py .kdl .kbd and the scripts in bin/.
+# Not counted: Markdown, data files, generated files (.tack/, lock files).
+set -euo pipefail
+ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+
+limit=500 json=0
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --limit)
+      limit="$2"
+      shift 2
+      ;;
+    --json)
+      json=1
+      shift
+      ;;
+    -h | --help)
+      sed -n '2,11p' "$0"
+      exit 0
+      ;;
+    *)
+      echo "sizes: unknown argument $1" >&2
+      exit 2
+      ;;
+  esac
+done
+[[ "$limit" =~ ^[0-9]+$ ]] || {
+  echo "sizes: --limit takes a number" >&2
+  exit 2
+}
+
+# "<lines>\t<path relative to the workspace>" for one repo.
+count() {
+  local repo="$1" prefix="$2" f
+  [[ -d "$repo/.jj" ]] || return 0
+  (cd "$repo" && jj file list) | while IFS= read -r f; do
+    case "$f" in
+      .tack/*) continue ;;
+      *.nix | *.sh | *.ts | *.py | *.kdl | *.kbd | bin/*) ;;
+      *) continue ;;
+    esac
+    [[ -f "$repo/$f" ]] || continue
+    printf '%s\t%s\n' "$(wc -l <"$repo/$f")" "$prefix$f"
+  done
+}
+
+all="$({
+  count "$ROOT" ""
+  count "$ROOT/NixMass" "NixMass/"
+} | sort -rn)"
+over="$(awk -F'\t' -v l="$limit" '$1 > l' <<<"$all")"
+
+if ((json)); then
+  rows() { jq -R 'split("\t") | {path: .[1], lines: (.[0] | tonumber)}' | jq -s .; }
+  jq -n --argjson limit "$limit" \
+    --argjson over "$(printf '%s' "$over" | rows)" \
+    --argjson largest "$(head -n 10 <<<"$all" | rows)" \
+    '{limit: $limit, over: $over, largest: $largest}'
+elif [[ -n "$over" ]]; then
+  echo "over $limit lines:"
+  printf '%s\n' "$over" | sed 's/^/  /'
+else
+  echo "no code file over $limit lines (largest: $(head -n 1 <<<"$all" | tr '\t' ' '))"
+fi
+[[ -z "$over" ]]

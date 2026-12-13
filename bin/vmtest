@@ -1,0 +1,122 @@
+#!/usr/bin/env bash
+# vmtest: run NixMass's NixOS VM tests (NixMass/modules/tests/<name>.nix,
+# exposed as legacyPackages.<system>.test-<name>; not part of `nix flake check`).
+#
+#   bin/vmtest                  list the tests
+#   bin/vmtest ssh              run one
+#   bin/vmtest ssh install      run several, one after another
+#   bin/vmtest --all            run every test
+#   bin/vmtest --rerun ssh      run again even though it already passed
+#   bin/vmtest --driver ssh     build the interactive driver and say how to start it
+#   bin/vmtest --json [ssh]     machine-readable: {"tests":[...]} with no name, else
+#                               one object a test on stdout (vmtestJson in
+#                               mcp/contracts.ts); the human output goes to stderr
+#
+# The full log goes to ~/.cache/nixdev/vmtest/<name>.log; the screen gets the
+# subtest names as they start and, on failure, the end of the log.
+# A test that passed and has not changed since is a cache hit: nothing runs
+# and the log holds no test output. That is still a pass; --rerun forces a real run.
+# Tests run one at a time on purpose: this machine's daemon has max-jobs = 1.
+set -uo pipefail
+ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+
+all=0 rerun=0 driver=0 json=0 names=()
+for a in "$@"; do
+  case "$a" in
+    --all) all=1 ;;
+    --rerun) rerun=1 ;;
+    --driver) driver=1 ;;
+    --json) json=1 ;;
+    -h | --help)
+      sed -n '2,19p' "$0"
+      exit 0
+      ;;
+    -*)
+      echo "vmtest: unknown option $a" >&2
+      exit 2
+      ;;
+    *) names+=("${a#test-}") ;;
+  esac
+done
+
+# With --json, stdout carries only JSON (through fd 3); the rest goes to stderr.
+exec 3>&1
+((json)) && exec 1>&2
+
+system="$(nix eval --raw --impure --expr builtins.currentSystem)"
+ref="path:$("$ROOT/bin/nx" -C "$ROOT/NixMass" --src)"
+
+mapfile -t known < <(
+  nix eval --json "$ref#legacyPackages.$system" --apply \
+    'a: builtins.filter (n: builtins.substring 0 5 n == "test-") (builtins.attrNames a)' |
+    jq -r '.[] | sub("^test-"; "")'
+)
+
+if ((all)); then names=("${known[@]}"); fi
+if ((${#names[@]} == 0)) && ((json)); then
+  printf '%s\n' "${known[@]}" | jq -R . | jq -sc '{tests: map(select(. != ""))}' >&3
+  exit 0
+fi
+if ((${#names[@]} == 0)); then
+  echo "tests in $ROOT/NixMass/modules/tests:"
+  printf '  %s\n' "${known[@]}"
+  exit 0
+fi
+for n in "${names[@]}"; do
+  if ! printf '%s\n' "${known[@]}" | grep -qx -- "$n"; then
+    echo "vmtest: no test named $n (have: ${known[*]})" >&2
+    exit 2
+  fi
+done
+
+[[ -e /dev/kvm ]] || echo "vmtest: no /dev/kvm, the VMs will be emulated and very slow" >&2
+if pgrep -f '^nix (build|flake check)' >/dev/null; then
+  echo "vmtest: another nix build seems to be running; with max-jobs = 1 the two will wait on each other" >&2
+fi
+
+if ((driver)); then
+  for n in "${names[@]}"; do
+    out="$(nix build --no-link --print-out-paths "$ref#legacyPackages.$system.test-$n.driverInteractive")" || exit 1
+    echo "$n: $out/bin/nixos-test-driver"
+    echo "   then: start_all(); <machine>.shell_interact(); or run_tests()"
+  done
+  exit 0
+fi
+
+logdir="${XDG_CACHE_HOME:-$HOME/.cache}/nixdev/vmtest"
+mkdir -p "$logdir"
+flags=(--no-link -L)
+((rerun)) && flags+=(--rebuild)
+
+fail=0
+for n in "${names[@]}"; do
+  log="$logdir/$n.log"
+  printf '== %s (log: %s)\n' "$n" "$log"
+  start=$SECONDS cached=false
+  # Already in the store and not asked to rerun: the build below is a no-op.
+  if ((!rerun)) && nix path-info "$ref#legacyPackages.$system.test-$n" >/dev/null 2>&1; then cached=true; fi
+  nix build "${flags[@]}" "$ref#legacyPackages.$system.test-$n" 2>&1 |
+    tee "$log" | grep --line-buffered 'subtest: ' | grep --line-buffered -v 'finished: ' | sed 's/^.*subtest: /   /'
+  rc=${PIPESTATUS[0]}
+  took=$((SECONDS - start))
+  if ((rc == 0)); then
+    if [[ $cached == false ]]; then
+      echo "PASS $n ($took s)"
+    else
+      echo "PASS $n (cached: unchanged since it last passed; --rerun to run it again)"
+    fi
+  else
+    echo "-- last 40 lines"
+    tail -40 "$log"
+    echo "FAIL $n ($took s), exit $rc"
+    fail=1
+  fi
+  if ((json)); then
+    jq -nc --arg name "$n" --arg log "$log" --argjson seconds "$took" --argjson cached "$cached" \
+      --argjson pass "$( ((rc == 0)) && echo true || echo false)" \
+      --argjson subtests "$(grep 'subtest: ' "$log" | grep -v 'finished: ' | sed 's/^.*subtest: //' | jq -R . | jq -sc .)" \
+      --arg tail "$( ((rc == 0)) || tail -40 "$log")" \
+      '{name: $name, pass: $pass, cached: $cached, seconds: $seconds, log: $log, subtests: $subtests, tail: $tail}' >&3
+  fi
+done
+exit $fail

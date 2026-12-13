@@ -47,12 +47,27 @@
     {
       packages = forAllSystems (
         {
+          pkgs,
           claudeLib,
           mcpNixos,
           plugin,
           ...
         }:
         {
+          # Used by .mcp.json: `./bin/nx run .#nixdev-mcp -- --root .`
+          # The workspace's own commands (nx eval, check, vmtest, sizes,
+          # context.md) as MCP tools; contracts in mcp/contracts.ts.
+          nixdev-mcp = pkgs.writeShellApplication {
+            name = "nixdev-mcp";
+            # Put in front of the caller's PATH, which still has to provide
+            # nix (and the dev-shell linters, for the `check` tool).
+            runtimeInputs = [
+              pkgs.jq
+              pkgs.jujutsu
+            ];
+            text = ''exec ${pkgs.lib.getExe pkgs.bun} ${./mcp}/main.ts "$@"'';
+          };
+
           # Used by .mcp.json: `./bin/nx run .#mcp-nixos`
           mcp-nixos = mcpNixos;
 
@@ -62,6 +77,30 @@
           # Fully pinned Claude Code from nixpkgs with the plugin loaded:
           # `nx run .#claude-pinned`. The dev shell instead wraps the host `claude`.
           claude-pinned = claudeLib.mkClaude { plugins = [ plugin ]; };
+        }
+      );
+
+      # Not built by `nix flake check --no-build` (bin/check); run it with
+      # `nx build --no-link .#checks.x86_64-linux.mcp` after touching mcp/.
+      checks = forAllSystems (
+        { pkgs, ... }:
+        {
+          mcp =
+            pkgs.runCommand "nixdev-mcp-check"
+              {
+                nativeBuildInputs = [
+                  pkgs.typescript
+                  pkgs.bun
+                ];
+              }
+              ''
+                cp -r ${./mcp} mcp
+                chmod -R u+w mcp
+                cd mcp
+                tsc -p .
+                HOME=$TMPDIR bun test
+                touch $out
+              '';
         }
       );
 

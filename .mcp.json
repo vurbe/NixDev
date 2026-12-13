@@ -3,6 +3,10 @@
     "nixos": {
       "command": "./bin/nx",
       "args": ["run", ".#mcp-nixos", "--"]
+    },
+    "nixdev": {
+      "command": "./bin/nx",
+      "args": ["run", ".#nixdev-mcp", "--", "--root", "."]
     }
   }
 }
