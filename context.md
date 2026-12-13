@@ -76,8 +76,8 @@ name or address goes into a message.
 
 Details are in `NixMass/CLAUDE.md`; this is the map.
 
-- Hosts: `ILoveYou` (Yoga C940), `aaa` (Framework 13, dual boot with
-  Windows), `markov` (T480, btrfs mirror), `horses` (desktop, Optane +
+- Hosts: `ILoveYou` (Yoga C940, Plasma since 2026-12-13), `aaa` (Framework 13,
+  whole drive, no Windows partition), `markov` (T480, btrfs mirror), `horses` (desktop, Optane +
   990 PRO). The name is the `nixosConfigurations` attribute, the host name
   and the ssh name. Directories under `modules/hosts/` use hardware names.
 - One user, `plswork` (`modules/users/plswork.nix`).
@@ -101,6 +101,8 @@ Levels: E = evaluates, B = builds, V = VM test passed, H = ran on hardware.
 | `install` (`sudo ./install.sh <host>`) | done 2026-12-13 | partitioning V for all hosts (`test-install`); `nixos-install` step untested |
 | First password = host name | done 2026-12-13 | E; TPM-enrol guard untested on a machine |
 | `ssh` trust table (`nixmass-ssh`) | done 2026-12-13 | V with three VMs (`test-ssh`); mDNS, timer, desktop notification untested |
+| `windows-vm` launcher (`nixmass-winapp`, RemoteApp, `runOn`) | done 2026-12-13 | B; usage and no-VM paths run by hand; never met a real Windows |
+| `ILoveYou` on Plasma, MT7925 rule in `wifi`, Optane queue rules on `horses` | done 2026-12-13 | E |
 | `secureboot`, `luks-tpm`, `fingerprint`, `backup`, `windows-vm`, desktops | in place | E |
 | `wifi.age` bundle | tooling exists; the file is absent until the user makes it | E |
 
@@ -138,6 +140,19 @@ Levels: E = evaluates, B = builds, V = VM test passed, H = ran on hardware.
   grammar `line_re` in `_ssh/tool.nix`.
 - **Machine state is inventoried** in `NixMass/CLAUDE.md`, "State on a
   machine": every path and environment variable NixMass's scripts use.
+- **Windows programs are shown, not ported.** QuickBooks Desktop does not run
+  under Wine; distrobox/docker run Linux programs; dockur/WinBoat are the
+  same KVM machine in a container. So the libvirt VM stays and
+  `nixmass-winapp` shows single programs through FreeRDP RemoteApp. The
+  Windows login lives in the user's keyring. WinApps/WinBoat were not added
+  as inputs: the launcher is about 100 lines and uses the VM already there.
+- **`ILoveYou` keeps gnome-keyring under Plasma** (`kwalletrc` stops KWallet
+  claiming the Secret Service), because the TPM keyring unlock after a
+  fingerprint login depends on it. `markov` uses KWallet (no fingerprint).
+- **Per-chip Wi-Fi handling is in `features/wifi.nix`, matched by driver**,
+  not in host files: `markov` and `horses` both have an MT7925.
+- **`aaa` has no ath12k suspend hook.** This machine's CachyOS hook fails on
+  every suspend since the `ath12k_wifi7` module split and sleep works anyway.
 - **VM tests are `legacyPackages`, not `checks`**, so `nix flake check` stays
   an evaluation check that finishes in seconds.
 
@@ -157,6 +172,8 @@ Environment:
 - `max-jobs = 1`: two nix builds at once wait on each other forever.
   Evaluations are fine in parallel.
 - `nx eval` takes one installable.
+- Edits made through a shell command are not stopped by the Fact-Forcing
+  Gate; state the facts anyway.
 - A VM test that already passed is a cache hit and prints nothing.
 - `test-install` reruns after any change to NixMass, because the installer
   embeds the flake source. `test-ssh` only reruns when ssh itself changes.
@@ -182,7 +199,8 @@ Nix and NixOS:
 - sshd `PerSourcePenalties` silently drops a client after repeated
   failures; tests that fail on purpose need `PerSourcePenaltyExemptList`.
 - `cryptsetup luksFormat --sector-size 4096` needs the partition size to be
-  a multiple of 4 KiB; the installer's `align4k` trims the end.
+  a multiple of 4 KiB; the installer's `align4k` trims the end. A partition
+  made with `sgdisk -n2:0:0` is NOT aligned at its end (met twice now).
 - `SSH_AUTH_INFO_0` in the PAM environment names the key that passed the
   first factor; the pairing code check relies on it.
 
@@ -190,6 +208,14 @@ Nix and NixOS:
 
 Nothing is in progress. Not started, and only if the user asks:
 
+- `aaa` today (CachyOS) still has the old Windows partitions on disk
+  (`nvme0n1p3`-`p5`, about 98 GB); `install.sh aaa` now erases the whole
+  drive. The installer's `kind = "partition"` target is no longer used by
+  any host and no longer covered by `test-install`.
+- Windows VM: create one and walk `nixmass-winapp setup`; confirm the
+  QuickBooks path; decide whether `ILoveYou` should use `runOn = "horses"`.
+- `horses`: read the real Wi-Fi/Ethernet/Optane model off the machine
+  (`lspci -nn`, `nvme list`) and correct the host files if they differ.
 - Run the installer on a real machine; then prune `STARTUP.md`'s untested
   list with what was seen.
 - `markov`: set `nixmass.mirror.drives` to the real device names after its
@@ -204,6 +230,29 @@ Nothing is in progress. Not started, and only if the user asks:
 
 Newest first. One entry per task: what changed, how it was verified, where
 it ended up.
+
+- **2026-12-13, QWERTY on `ILoveYou`.** NixMass, not committed: the Yoga no
+  longer imports `kanata` (`markov` never did); `aaa` and `horses` keep Hands
+  Down Neu. `kanata.nix`/`kanata.kbd` unchanged apart from the header.
+  Verified: `bin/check` passes; `services.kanata.enable` evaluates false on
+  `ILoveYou` and `markov`, true on `aaa` and `horses`. Also this session:
+  walked the user through installing `horses`; the login is `plswork` /
+  `horses`, and the kanata service is `kanata-default` (`systemctl stop`
+  gives QWERTY until reboot).
+
+- **2026-12-13, hardware research, Plasma on `ILoveYou`, QuickBooks
+  launcher.** NixMass, not committed. `aaa`: whole-drive layout (2 GiB ESP by
+  label, LUKS in 4 KiB sectors), Wi-Fi notes from this machine. `ILoveYou`:
+  niri/brightness/filemanager out, Plasma in, iio sensors, gnome-keyring
+  kept. `wifi`: MT7925 power-save rule moved in from `markov`. `horses`:
+  Optane queue rules, Bluetooth, board notes. `windows-vm`: virtio disk and
+  driver CD at creation, `nixmass-winapp` with menu entries. Verified:
+  `bin/check` passes; `test-install` passes after it caught an unaligned
+  LUKS partition in the first version of the `aaa` layout; launcher and VM
+  script build (shellcheck), usage and no-VM paths run, FreeRDP 3.31 accepts
+  `/args-from:stdin`. Not verified: anything against Windows, Plasma on the
+  Yoga, the udev rules on real devices; `horses`' Wi-Fi and Ethernet chips
+  are from the board's specification.
 
 - **2026-12-13, MCP server, 500-line limit, state inventory.** Workspace:
   `mcp/` (server `nixdev`, seven tools, contracts in TypeScript), `bin/sizes`,
