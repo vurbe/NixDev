@@ -15,9 +15,30 @@ claudeLib.mkPlugin {
   name = "nixdev";
   description = "Nix development: nixd LSP, lint/format skill, closure-diff skill, read-only analyzer agent";
 
-  lspServers.nix = {
-    command = lib.getExe pkgs.nixd;
-    extensionToLanguage.".nix" = "nix";
+  # Language servers. Claude Code's manifest takes `command` and
+  # `extensionToLanguage` (keys with the leading dot) plus optional `args`;
+  # the config object is strict, so an unknown key stops the plugin loading.
+  # Both commands are absolute store paths, which is what the equivalent
+  # upstream plugins (boostvolt/claude-code-lsps) install at run time instead.
+  lspServers = {
+    nix = {
+      command = lib.getExe pkgs.nixd;
+      extensionToLanguage.".nix" = "nix";
+    };
+
+    # Covers NixMass's install.sh and the scripts baked into features once
+    # they are written out; the workspace's own bin/* have no extension, so
+    # `extensionToLanguage` cannot reach them (shellcheck still does).
+    bash = {
+      command = lib.getExe pkgs.bash-language-server;
+      args = [ "start" ];
+      extensionToLanguage = {
+        ".sh" = "bash";
+        ".bash" = "bash";
+        ".zsh" = "bash";
+        ".ksh" = "bash";
+      };
+    };
   };
 
   skills = [

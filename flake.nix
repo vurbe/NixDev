@@ -8,6 +8,15 @@
     # Not following our nixpkgs on purpose: it carries its own FastMCP 4 stack.
     mcp-nixos.url = "github:utensils/mcp-nixos";
 
+    # Claude Code itself, tracking Anthropic's own release channel (bumped
+    # hourly upstream) instead of nixpkgs, which trails it by weeks.
+    # Same pin as NixMass's `claude-code` (.tack/pins.toml), so the dev shell
+    # and the machines run the same version.
+    claude-code = {
+      url = "github:sadjow/claude-code-nix";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+
     # Build Claude Code plugins (skills, agents, LSP) as Nix derivations.
     claude-nix = {
       url = "github:arianvp/claude-nix";
@@ -41,6 +50,13 @@
             mcpNixos = inputs.mcp-nixos.packages.${system}.default or pkgs.mcp-nixos;
             nixIndex = inputs.nix-index-database.packages.${system}.nix-index-with-db;
             plugin = import ./nix/claude-plugin.nix { inherit pkgs claudeLib; };
+            # `claude` with the plugin already loaded. Not claudeLib.mkClaude:
+            # that one takes pkgs.claude-code, which is weeks behind.
+            claude = pkgs.writeShellApplication {
+              name = "claude";
+              runtimeInputs = [ inputs.claude-code.packages.${system}.claude-code ];
+              text = ''exec claude --plugin-dir ${plugin} "$@"'';
+            };
           }
         );
     in
@@ -48,7 +64,7 @@
       packages = forAllSystems (
         {
           pkgs,
-          claudeLib,
+          claude,
           mcpNixos,
           plugin,
           ...
@@ -74,9 +90,11 @@
           # The Nix-built Claude plugin (nixd LSP + nix skills/agent/command).
           claude-plugin = plugin;
 
-          # Fully pinned Claude Code from nixpkgs with the plugin loaded:
-          # `nx run .#claude-pinned`. The dev shell instead wraps the host `claude`.
-          claude-pinned = claudeLib.mkClaude { plugins = [ plugin ]; };
+          # Claude Code from the `claude-code` input with the plugin loaded:
+          # `nx run .#claude-pinned`. Pinned by flake.lock, but to Anthropic's
+          # release channel rather than nixpkgs. The dev shell puts this same
+          # derivation on PATH as `claude`.
+          claude-pinned = claude;
         }
       );
 

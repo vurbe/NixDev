@@ -1,26 +1,15 @@
 {
   pkgs,
-  plugin,
+  claude,
   mcpNixos,
   nixIndex,
   ...
 }:
-let
-  # `claude` inside the shell = the host's claude + the Nix-built plugin.
-  # Skips itself on PATH so it never recurses.
-  claude = pkgs.writeShellScriptBin "claude" ''
-    self="$(readlink -f "$0")"
-    IFS=: read -ra dirs <<< "$PATH"
-    for d in "''${dirs[@]}"; do
-      c="$d/claude"
-      if [ -x "$c" ] && [ "$(readlink -f "$c")" != "$self" ]; then
-        exec "$c" --plugin-dir ${plugin} "$@"
-      fi
-    done
-    echo "claude: no host install found on PATH; use: nix run .#claude-pinned" >&2
-    exit 127
-  '';
-in
+# `claude` inside the shell is the flake's own (flake.nix: the `claude-code`
+# input plus --plugin-dir), not whatever the host happens to have installed.
+# The host install is not consulted any more: it lagged (2.1.260 on horses
+# against 2.1.346 in the pin), and a shell that silently ran a different
+# Claude than `nx run .#claude-pinned` was its own trap.
 pkgs.mkShell {
   name = "NixDev";
 
@@ -57,6 +46,7 @@ pkgs.mkShell {
     # --- Shell scripts (bin/*, and the ones baked into NixMass features) ---
     shellcheck # writeShellApplication runs it at build time; run it first
     shfmt
+    bash-language-server # same server the plugin's `bash` LSP runs
 
     # --- Language toolchains ---
     uv
@@ -64,7 +54,7 @@ pkgs.mkShell {
     typescript # tsc: type-checks mcp/ (also a flake check)
     nodejs # ECC plugin hooks are node scripts
 
-    claude
+    claude # the claude-code pin + --plugin-dir; see the note above
   ];
 
   shellHook = ''

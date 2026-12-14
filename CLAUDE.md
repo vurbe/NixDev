@@ -14,7 +14,7 @@ you mean; a change to NixMass never belongs in the workspace history.
 ```
 flake.nix              inputs + outputs glue (4 systems)
 nix/devshell.nix       every tool in the shell; add packages here
-nix/claude-plugin.nix  Claude plugin built with claude-nix (nixd LSP, skills, agent)
+nix/claude-plugin.nix  Claude plugin built with claude-nix (nixd + bash LSP, skills, agent)
 bin/nx                 run nix on the source jj tracks (no git fetcher)
 bin/check              verify a flake (fmt, statix, deadnix, nix flake check)
 bin/vmtest             list and run NixMass's NixOS VM tests, one at a time
@@ -97,14 +97,25 @@ bin/delegate -m local-small "Rename myMachine to yoga2019 everywhere in these fi
 - **ECC** (`ecc@ecc`, project scope): skills, agents, hooks. Namespaced
   `/ecc:*`. Its package dependencies were not installed by the plugin
   installer, so some hook scripts may not run.
-- **nixdev plugin** (from `nix/claude-plugin.nix`): loaded when `claude` is
-  started inside the direnv shell, which wraps the host binary with
-  `--plugin-dir`. Gives the nixd LSP, `nix-lint`, `nix-closure-diff`,
-  `nixos-vm-test` (writing and debugging VM tests), `nixmass-feature` (order
-  of work for a NixMass change),
-  `/nixdev:format-nix`, and the `nix-analyzer` agent. `nx run .#claude-pinned`
-  runs the nixpkgs-pinned Claude Code with the same plugin.
+- **Claude Code itself comes from the flake**, input `claude-code`
+  (`github:sadjow/claude-code-nix`, Anthropic's release channel; nixpkgs
+  trails it by weeks). The dev shell's `claude` and `nx run .#claude-pinned`
+  are the same derivation: that package plus `--plugin-dir`. The host install
+  is no longer consulted. `nx flake lock` moves it here; NixMass pins the same
+  flake under the same name in `.tack/pins.toml`, so bump both together.
+- **nixdev plugin** (from `nix/claude-plugin.nix`): loaded by that wrapper.
+  Gives two LSPs — `nix` (nixd) and `bash` (bash-language-server, on
+  `.sh/.bash/.zsh/.ksh`; the workspace's own `bin/*` have no extension, so
+  they are out of its reach and shellcheck remains their check) — plus
+  `nix-lint`, `nix-closure-diff`, `nixos-vm-test` (writing and debugging VM
+  tests), `nixmass-feature` (order of work for a NixMass change),
+  `/nixdev:format-nix`, and the `nix-analyzer` agent. Every command in it is
+  an absolute store path, which is what upstream LSP plugins such as
+  `boostvolt/claude-code-lsps` install at run time instead; that repo is a
+  pattern to copy from, not an input.
 - **mcp-nixos**: from `.mcp.json`, available with or without the dev shell.
+  Run through the flake input, not the README's `uvx mcp-nixos`, so the
+  server is pinned and needs no Python fetch at session start.
 - **nixdev** (MCP, from `.mcp.json`, source in `mcp/`): `nixmass_eval`,
   `nixmass_hosts`, `check`, `vmtest_list`, `vmtest_run`, `module_sizes`,
   `context_read`. The same commands as `bin/`, with typed results; any MCP
