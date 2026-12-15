@@ -208,8 +208,10 @@ Environment:
 - Edits made through a shell command are not stopped by the Fact-Forcing
   Gate; state the facts anyway.
 - A VM test that already passed is a cache hit and prints nothing.
-- `test-install` reruns after any change to NixMass, because the installer
-  embeds the flake source. `test-ssh` only reruns when ssh itself changes.
+- `test-install` reruns after any change under `NixMass/modules` or `.tack`,
+  because the installer embeds them. `test-ssh` only reruns when ssh changes.
+- aider prints "Unterminated index entry path" in NixMass (SHA-256 git
+  index); harmless, the edits are applied.
 - A command's stderr mixed into a JSON pipe (`2>&1 | jq`) breaks the parse;
   nix writes progress to stderr.
 - A first run of `nix build` while an evaluation is using the eval cache
@@ -350,6 +352,19 @@ Nothing is in progress. Not started, and only if the user asks:
 Newest first. One entry per task: what changed, how it was verified, where
 it ended up.
 
+- **2026-12-15, how nix builds, reviewed (session on `horses`).** One shared
+  nixpkgs instance (`NixMass/modules/nixpkgs.nix`) instead of one per host:
+  evaluating `horses` 17.3 -> 12.9 s, `nix flake check` 12.6 -> 9 s. The
+  installer embeds only `flake.nix`, `.tack` and `modules`, so documents no
+  longer rebuild it or rerun `test-install`. `bin/check --build` is one
+  `nix build` for all hosts. The four toplevels and the other three VM tests
+  keep their derivation paths; `test-install` and `bin/check` PASS;
+  `--build` only dry-run. The edits were aider's (3 tasks, 2.5 min; layout
+  corrected by hand); delegating is now the default in `CLAUDE.md`.
+  Not changed, unmeasured: `max-jobs = auto` with `cores = 0` on `horses`
+  (up to 20 builds of 20 threads). NixMass `6d022e75`, pushed
+  (rebased onto the laptop's `6ecb24b2`; derivations compared again).
+
 - **2026-12-15, nobody could log in to `ILoveYou` (session on `horses`).**
   Cause in Traps (userborn); reproduced in a VM, not read off the laptop.
   `rust-userland` drops the stubs before userborn runs; new `test-login`
@@ -431,27 +446,13 @@ it ended up.
   run: 1,684 replacements, no warning; `bin/check` PASS. The user then ran
   it: 1,647 of 1,650 swapped in, switch done (H). libvirtd fails, see Traps.
 
-- **2026-12-14, recompile failures (session on `horses`).** First full queue
-  on `horses` finished: 3,010 built, 24 failed. It had hung 6 h on one
-  `nix-store` whose connection to `cache.lantian.pub` sat in CLOSE-WAIT
-  (Nix's stalled-download timeout did not fire); `stop --now` + `run`
-  cleared it. The failures' logs showed a bug of ours: `-march` in
-  NIX_CFLAGS_COMPILE reached `clang -target bpf` (systemd, NetworkManager,
-  v4l-utils, scx, ananicy-cpp), and onnx turns its `env` into CMake
-  arguments that are split at spaces. NixMass `d5acb0e2`:
-  `_recompile/recipes.nix` `tune` now gives BPF builds (libbpf/bpftools in
-  inputs, or `BPF_CLANG`) `CCC_OVERRIDE_OPTIONS` that rewrites `-march`
-  into `-Xarch_x86_64 -march`, plus the same rewrite of
-  `BINDGEN_EXTRA_CLANG_ARGS` in `preBuild` when the bindgen hook is there;
-  onnx-like builds get a space-free flag. Every other recipe is
-  byte-identical. Verified: manifests of all four hosts compared before and
-  after: same entries, only those 7 recipes changed (iproute2 as a
-  harmless extra: links libbpf, compiles with GCC); all 7 `horses` recipes
-  build; `bin/check` PASS. Not done: the remaining failures (qtbase 5/6
-  AVX-512 under GCC 15, lib2geom/iwd/tzdata tests, xen firmware, openssl
-  unknown); the systemd `CPUAccounting=` warning; nothing switched.
-  After a switch and retry: 24 -> 13 failed; their causes (AF_ALG, Qt,
-  tzdata, xen, float tests) are in Traps, fixes in the entry above.
+- **2026-12-14, recompile failures (session on `horses`).** NixMass
+  `d5acb0e2`. First full queue: 3,010 built, 24 failed, 6 h lost to a hung
+  substituter connection (Traps). `-march` had reached `clang -target bpf`
+  and onnx's CMake arguments; `tune` in `_recompile/recipes.nix` now handles
+  both, changing only those recipes. Verified: the manifests of all hosts
+  compared, the 7 `horses` recipes build, `bin/check` PASS. After a retry 13
+  still failed; their causes are in Traps, fixes in the entry above.
 
 - **2026-12-13, programs on `horses`.** Features `gaming`, `streaming`,
   `creative`, `office`, `passwords`, `dev`, `speech`, `flatpak`, `vscodium`.

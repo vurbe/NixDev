@@ -104,6 +104,16 @@ published benchmarks promise has been wrong here in both directions. Never put
 
 ## Delegating to aider
 
+**Delegating is the default, not something the user has to ask for.** Once
+the design of a change is settled, hand every part that fits the description
+below to `bin/delegate`, in the background, and do other work meanwhile:
+measuring, the parts that need judgement, documents, the next review. The
+model server answers one request at a time, so queue several tasks in one
+background script instead of starting them side by side, and never edit a file
+a queued task names. Say in the report what was delegated and what had to be
+corrected. Edit by hand when writing the task out would take longer than the
+edit.
+
 `bin/delegate` runs aider non-interactively on the local model (`bin/llm`,
 started on demand). Use it for a task that
 is **one focus, named files, fully specified**: mechanical renames, splitting a
