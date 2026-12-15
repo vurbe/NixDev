@@ -8,7 +8,7 @@ items in or out of "Open", and record any new trap. Rules live in `CLAUDE.md`
 and `NixMass/CLAUDE.md`; this file is state and know-how, not rules. When the
 two disagree, the code and the rule books win and this file gets fixed.
 
-Last updated: 2026-12-15.
+Last updated: 2026-12-16.
 
 ## Where things are
 
@@ -122,7 +122,8 @@ Levels: E = evaluates, B = builds, V = VM test passed, H = ran on hardware.
 | `install` (`sudo ./install.sh <host>`) | done 2026-12-13 | partitioning V for all hosts (`test-install`); `nixos-install` step untested |
 | First password = host name | done 2026-12-13, switch from another NixOS repaired 2026-12-15 | V (`test-login`: fresh, switched, greeter); TPM-enrol guard untested on a machine |
 | `ssh` trust table (`nixmass-ssh`) | done 2026-12-13 | V with three VMs (`test-ssh`); mDNS, timer, desktop notification untested |
-| `windows-vm` launcher (`nixmass-winapp`, RemoteApp, `runOn`) | done 2026-12-13 | B; usage and no-VM paths run by hand; never met a real Windows |
+| `windows-vm` launcher (`nixmass-winapp`, RemoteApp, `runOn`) | done 2026-12-13, repaired 2026-12-16 | H on `ILoveYou` (QuickBooks opens, closing sleeps, reopening wakes); `runOn` untested |
+| `googledrive` (rclone mount, `nixmass-gdrive`) | done 2026-12-16 | B; sign-in and mount never run |
 | `ILoveYou` on Plasma, MT7925 rule in `wifi` | done 2026-12-13 | E |
 | `horses` installed and running; Optane queue rules, 990 PRO APST off | done 2026-12-13 | H (read back from `/sys` on the machine) |
 | Stale root channels removed by tmpfiles; installer passes `--no-channel-copy` | done 2026-12-13 | E; takes effect at the next switch |
@@ -315,9 +316,17 @@ Nix and NixOS:
   with the environment overrides in its header. Building it also runs
   `writeShellApplication`'s shellcheck, which `nix flake check` does not.
 
+- Nix's `path:` does not follow a symlink to a flake: use the real directory.
+- Dolphin 26.08 takes a key for a service menu only from the user's
+  `dolphinui.rc` (`servicemenu_<file>::<action>`); `version="1"` in it makes
+  Dolphin keep its own menus and read only the keys.
 - KDE global shortcuts: kglobalacceld ignores a `share/kglobalaccel` file with
   `NoDisplay=true`, reads no system-wide default, and deletes user entries
   that equal the default (so they cannot serve as a "done" marker).
+- Desktop Windows uses two CPU sockets at most, and libvirt makes every vCPU a
+  socket unless told: give a topology. A VM that slept keeps its address after
+  the DHCP lease is gone: ask the guest agent (`domifaddr --source agent`).
+- Windows may refuse to start a program from W: ("no recognized file system").
 - niri refuses software renderers on a TTY: in a VM, nest it in cage
   (`tests/clipboard.nix`). `pgrep -f` in a test script matches itself.
 
@@ -329,8 +338,11 @@ Nothing is in progress. Not started, and only if the user asks:
   (`nvme0n1p3`-`p5`, about 98 GB); `install.sh aaa` now erases the whole
   drive. The installer's `kind = "partition"` target is no longer used by
   any host and no longer covered by `test-install`.
-- Windows VM: create one and walk `nixmass-winapp setup`; confirm the
-  QuickBooks path; decide whether `ILoveYou` should use `runOn = "horses"`.
+- `ILoveYou`: switch, `nixmass-gdrive login`, open a company file from W:.
+- `NixMass/STARTUP.md`: the user's edits, pushed 2026-12-16, bring back older
+  text in section 6, drop the login recovery from section 2 and append notes:
+  ask before restoring (the old text is in `6d022e75`).
+- Windows VM: decide whether `ILoveYou` should use `runOn = "horses"`.
 - `horses`: compare the Optane's firmware (E201HPS2) with Intel's last 905P
   release. Optional: AV1/VP9 video decode on the idle Arrow Lake iGPU
   (the 1070 Ti has no AV1); not done, it needs testing at the desk.
@@ -352,6 +364,17 @@ Nothing is in progress. Not started, and only if the user asks:
 Newest first. One entry per task: what changed, how it was verified, where
 it ended up.
 
+- **2026-12-16, QuickBooks from its icon, Google Drive (on `ILoveYou`).** The
+  icon failed on a wrong path (now `QBWPro.exe`, watched as `QBW.EXE`: new
+  option `process`) and on an expired lease. VM: one socket, `cache=none`,
+  `freePageReporting`, setup CDs removed, no console autologon, QuickBooks'
+  silent autostart moved to `C:\ProgramData\nixmass-disabled-startup`; the same
+  in `create.nix`/`nixmass.ps1` for new VMs. `~/Documents/Quickbooks` moved to
+  `~/Windows/Quickbooks` (link left behind). New feature `googledrive`. The
+  new launcher was run against the real VM: open, close, sleep, wake.
+  `bin/check` PASS. Pushed, rebased onto `6d022e75`; not switched. No draft
+  (model does not fit).
+
 - **2026-12-15, how nix builds, reviewed (session on `horses`).** One shared
   nixpkgs instance (`NixMass/modules/nixpkgs.nix`) instead of one per host:
   evaluating `horses` 17.3 -> 12.9 s, `nix flake check` 12.6 -> 9 s. The
@@ -364,6 +387,23 @@ it ended up.
   Not changed, unmeasured: `max-jobs = auto` with `cores = 0` on `horses`
   (up to 20 builds of 20 threads). NixMass `6d022e75`, pushed
   (rebased onto the laptop's `6ecb24b2`; derivations compared again).
+
+- **2026-12-15, Windows VM on `ILoveYou`: Tiny11.** The Tiny11 ISO compared
+  with Microsoft's of the same build: no added programs, only registry edits;
+  Edge and WebView2 gone. `create.nix` and `nixmass.ps1` handle it. Three
+  failures met and fixed (swtpm as `tss`, pool on `/nix/store`, `grep -q`
+  under pipefail). `test-windows-vm`, `bin/check`, toplevel build. Windows
+  itself not installed yet: needs a switch first. NixMass pushed.
+
+- **2026-12-15, Dolphin on `ILoveYou`, arrow keys (session on `ILoveYou`).**
+  The laptop's `~/NixMass` (git only, uncommitted work in it) moved to
+  `~/Projects/NixDev/NixMass`, jj set up in both, rebased onto `6540c499`;
+  `~/NixMass` is a symlink, which `path:` does not follow. New feature
+  `dolphin`: Sushi on Space, KDE Partition Manager; PDFs open in OnlyOffice
+  there. Mod+arrows and Mod+Ctrl+arrows swapped in `niri` and `plasma-keys`
+  (HJKL as before). Verified: `test-dolphin`, `test-plasma-keys` (it
+  presses no arrows), `bin/check` PASS, the toplevel builds. No draft: the
+  local model does not fit this laptop. NixMass `70ae485f`, pushed; not switched.
 
 - **2026-12-15, nobody could log in to `ILoveYou` (session on `horses`).**
   Cause in Traps (userborn); reproduced in a VM, not read off the laptop.
@@ -407,65 +447,31 @@ it ended up.
   twice across a reboot, niri nested in cage). `ILoveYou` was already QWERTY
   (`us`, kanata off): no change. Its full toplevel builds. NixMass `cfaa449e`, pushed; not switched.
 
-- **2026-12-14, `nixmass-tpm-enroll` did not build on `ILoveYou`.** One LUKS
-  device makes its `for dev in` loop a single literal word: shellcheck
-  SC2043, fatal in `writeShellApplication`, unseen by `nix flake check`.
-  Disabled on that line in `luks-tpm.nix`; the script builds for both LUKS
-  hosts. NixMass `1ba3898a`, pushed.
+- **2026-12-14, `nixmass-tpm-enroll` builds with one LUKS drive** (SC2043). `1ba3898a`.
 
 - **2026-12-14, Nautilus, PDFs by page count, displays, recompile quirks
   (session on `horses`).** NixMass `d5acb0e2`. `filemanager`: Nautilus
-  replaces Dolphin on the niri hosts (`aaa`, `horses`): Sushi, File Roller,
-  GNOME Disks, open-in-kitty, FileManager1, file chooser through
-  xdg-desktop-portal-gnome (`programs.niri.useNautilus`); Qt programs keep
-  the KDE platform theme; Ventoy GTK (one Qt 5 user fewer; OnlyOffice and
-  OpenSCAD still need Qt 5). `office`: `nixmass-pdf` is the PDF default,
-  OnlyOffice below 20 pages, Okular from 20 or when pdfinfo fails. `niri`:
-  `nixmass-displays` (nwg-displays 0.4.4, Mod+Ctrl+P, menu entry) saves
-  `~/.config/niri/monitor.kdl`, included after `host.kdl` (niri expands
-  `~`, reloads includes live). `recompile`: a `quirks` table in
-  `recipes.nix` (tests off for lib2geom, openssl, iwd; qtbase 6 flags in
-  NIX_CFLAGS_COMPILE_BEFORE plus `-mno-cmpccxadd -mno-avxifma`); `exclude`
-  takes name-major and now defaults tzdata, xen, qtbase-5. Verified:
-  `bin/check` PASS; recompile manifests on all hosts differ only in the
-  intended entries (plus Dolphin's KDE closure out, Nautilus's in);
-  lib2geom, iwd, openssl build; niri config validates; `nixmass-pdf`
-  routing tested on 1/19/20/150-page and broken files with the readers
-  stubbed; the `horses` toplevel builds with every desktop file and D-Bus
-  service present. Not verified: anything in the running session (not
-  switched). Then: the user's `apply "path:$HOME/NixMass"` failed (the
-  checkout here is `~/Projects/NixDev/NixMass`) and carried on after the
-  failed manifest read (`< <(nix eval)` escapes errexit). `apply` now reads
-  the manifest into a variable and refuses a `path:` without flake.nix;
-  STARTUP.md names both locations. Error paths run with a copy of the tool.
-  Second `apply`: ~1,000 "does not depend on" warnings, then it built the
-  tuned gdal-minimal (float test failed): `pathExists` saw a dead dir. `apply`
-  now asks `nix-store --check-validity`, builds the unswapped system first
-  and passes both lists via `applyFrom` (replaces `applyBuilt`), so only
-  valid outputs the system holds are swapped; gdal-minimal tests off. Dry
-  run: 1,684 replacements, no warning; `bin/check` PASS. The user then ran
-  it: 1,647 of 1,650 swapped in, switch done (H). libvirtd fails, see Traps.
+  replaces Dolphin on `aaa` and `horses`; `office`: `nixmass-pdf`; `niri`:
+  `nixmass-displays`; `recompile`: a `quirks` table in `recipes.nix`, `exclude`
+  takes name-major. Verified: `bin/check` PASS, manifests compared, the
+  `horses` toplevel builds, `nixmass-pdf` routing with stubbed readers. Two
+  failed runs of `apply` then fixed it: it refuses a `path:` without flake.nix,
+  asks `nix-store --check-validity`, and swaps only valid outputs the system
+  holds (`applyFrom`). The user ran it: 1,647 of 1,650 swapped in, switch
+  done (H). libvirtd fails, see Traps.
 
-- **2026-12-14, recompile failures (session on `horses`).** NixMass
-  `d5acb0e2`. First full queue: 3,010 built, 24 failed, 6 h lost to a hung
-  substituter connection (Traps). `-march` had reached `clang -target bpf`
-  and onnx's CMake arguments; `tune` in `_recompile/recipes.nix` now handles
-  both, changing only those recipes. Verified: the manifests of all hosts
-  compared, the 7 `horses` recipes build, `bin/check` PASS. After a retry 13
-  still failed; their causes are in Traps, fixes in the entry above.
+- **2026-12-14, recompile failures (session on `horses`).** First full queue:
+  3,010 built, 24 failed, 13 after the fixes; causes are in Traps (BPF and
+  `-march`, AF_ALG, Qt, a substituter stuck in CLOSE-WAIT). `tune` in
+  `_recompile/recipes.nix` treats BPF builds apart. Manifests of all hosts
+  compared: only the 7 intended recipes changed. NixMass `d5acb0e2`.
 
-- **2026-12-13, programs on `horses`.** Features `gaming`, `streaming`,
-  `creative`, `office`, `passwords`, `dev`, `speech`, `flatpak`, `vscodium`.
-  Traps: a feature imported twice needs a module `key`; Vulkan lists the
-  iGPU first (`GGML_VK_VISIBLE_DEVICES`). B, `nixmass-transcribe` run.
+- **2026-12-13, programs on `horses`** (`gaming` to `vscodium`). Traps: a feature
+  imported twice needs a `key`; Vulkan lists the iGPU first. B.
 
-- **2026-12-13, caches and browser profiles on `horses`' Optane**, linked by
-  tmpfiles (commands for the one-time move are in the host file); no
-  `~/.zen` link, it would switch Zen to a new profile. `bin/check` PASS.
-
-- **2026-12-13, rebuild warnings and a `horses` review.** NixMass `d5acb0e2`.
-  Old channel links removed by tmpfiles, `--no-channel-copy` in the installer
-  (untested in a real install); hardware read off the machine.
+- **2026-12-13, `horses`: caches and browser profiles on the Optane** (tmpfiles
+  links; the one-time move is in the host file; no `~/.zen` link, it would
+  switch Zen's profile), old channel links removed. NixMass `d5acb0e2`.
 
 - **2026-12-13, Claude Code from the flake, NixMass dev shell, bash LSP.**
   Pin `claude-code` in both flakes, `modules/devshell.nix`, `.envrc`, direnv
@@ -476,25 +482,14 @@ it ended up.
   threads (`load`) up to `jobs`; the unit runs at SCHED_IDLE. Verified: run
   by hand on throwaway derivations (56.5 s serial, 6.4 s at 12/20).
 
-- **2026-12-13, QWERTY on `ILoveYou`.** NixMass `65a8e324`: the Yoga no
-  longer imports `kanata`; `aaa` and `horses` keep Hands Down Neu.
+- **2026-12-13, QWERTY on `ILoveYou`** (no `kanata`). NixMass `65a8e324`.
+- **2026-12-13, Plasma on `ILoveYou`, `aaa` whole-drive, `nixmass-winapp`.**
+  NixMass `65a8e324`. `bin/check`, `test-install`; nothing against Windows.
 
-- **2026-12-13, hardware research, Plasma on `ILoveYou`, QuickBooks
-  launcher.** NixMass `65a8e324`. `aaa` whole-drive layout; `ILoveYou` on
-  Plasma; MT7925 rule moved to `wifi`; `horses` Optane rules; `windows-vm`
-  virtio and `nixmass-winapp`. Verified: `bin/check`, `test-install`, scripts
-  build and error paths run. Not verified: anything against Windows.
-
-- **2026-12-13, MCP server, 500-line limit, state inventory.** Workspace:
-  `mcp/`, `bin/sizes`, `--json` for `bin/vmtest`. NixMass `3d59d693`: `ssh`
-  and `recompile` split into `_ssh/` and `_recompile/`, derivation paths
-  identical before and after. Verified: both checks, 13 MCP tests.
-- **2026-12-13, workspace tooling.** `bin/vmtest`, `shellcheck`, `shfmt`,
-  two skills, and this file. Verified: `bin/check .`, plugin builds.
-- **2026-12-13, NixMass `d4d547df` (pushed to `main`).** Install script,
-  host-name first password with the TPM-enrol guard, ssh trust table
-  replacing the shared key. `test-ssh` and `test-install` pass; flake check
-  evaluates. Found and fixed the 4 KiB LUKS alignment problem on `aaa`.
-- **2026-12-12, NixMass `5d5a6ef4`.** Four hosts, the feature modules and
-  `STARTUP.md`; mirror and `recompile fetch` VM-tested then.
+- **2026-12-13, MCP server, 500-line limit, workspace tooling.** `mcp/`,
+  `bin/sizes`, `bin/vmtest`, two skills, this file; NixMass `3d59d693` splits
+  `ssh` and `recompile`, derivation paths identical. Both checks pass.
+- **2026-12-13, NixMass `d4d547df`.** Install script, first password, ssh
+  trust table (`test-ssh`, `test-install`); 4 KiB LUKS alignment on `aaa`.
+- **2026-12-12, NixMass `5d5a6ef4`.** Four hosts, features, `STARTUP.md`.
 - **2026-12-11.** Workspace created; NixMass reorganised from an earlier flake.
