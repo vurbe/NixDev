@@ -1,0 +1,9 @@
+{
+  "category": "ssh",
+  "title": "A revoked machine is trusted again",
+  "symptom": "I revoked the stolen laptop with `nixmass-ssh forget`. The table showed it as\nrevoked, and a quarter of an hour later, after the next table swap, it was\n\"trusted\" again on every machine. It keeps coming back like that. A revoked key\nhas to stay revoked, whatever the other machines say about it and whenever they\nsay it.",
+  "files": [
+    "modules/features/_ssh/tool.nix",
+    "modules/features/ssh.nix"
+  ]
+}

@@ -1,0 +1,25 @@
+--- a/modules/features/_ssh/tool.nix
++++ b/modules/features/_ssh/tool.nix
+@@ -79,9 +79,8 @@
+     export_table() {
+       { self_line; cat "$table" 2>/dev/null || true; } | awk '!seen[$4]++'
+     }
+-    # Fold the lines on stdin into the table. Per key: revoked wins and
+-    # stays; otherwise the most recent sighting wins; a time in the
+-    # future counts as now.
++    # Fold the lines on stdin into the table. Per key the most recent
++    # sighting wins; a time in the future counts as now.
+     merge() {
+       local tmp
+       exec 9> "$state/lock"
+@@ -92,9 +91,9 @@
+           ts = $1 + 0; if (ts > now) ts = now
+           k = $4
+           if (!(k in T)) { T[k] = ts; S[k] = $2; N[k] = $3; H[k] = $5; next }
+-          if ($2 == "revoked") S[k] = "revoked"
+           if (ts > T[k]) {
+             T[k] = ts
++            S[k] = $2
+             if ($3 != "?") N[k] = $3
+             if ($5 != "-") H[k] = $5
+           } else {

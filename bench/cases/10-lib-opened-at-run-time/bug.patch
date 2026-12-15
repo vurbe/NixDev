@@ -1,0 +1,41 @@
+--- a/modules/features/deflate.nix
++++ b/modules/features/deflate.nix
+@@ -0,0 +1,38 @@
++# nixmass-deflate: squeezes stdin with zlib. zlib is opened at run time, as plug-in style
++# programs do.
++_: {
++  perSystem =
++    { pkgs, lib, ... }:
++    {
++      packages = lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
++        deflate = pkgs.stdenv.mkDerivation {
++          pname = "nixmass-deflate";
++          version = "1";
++          src = pkgs.writeText "deflate.c" ''
++            #include <dlfcn.h>
++            #include <stdio.h>
++            #include <stdlib.h>
++
++            int main(void) {
++              static unsigned char in[1 << 20], out[(1 << 20) + 4096];
++              unsigned long n = fread(in, 1, sizeof in, stdin), m = sizeof out;
++              void *z = dlopen("libz.so.1", RTLD_NOW);
++              if (!z) {
++                fprintf(stderr, "nixmass-deflate: %s\n", dlerror());
++                return 1;
++              }
++              int (*compress)(unsigned char *, unsigned long *, const unsigned char *, unsigned long) =
++                (int (*)(unsigned char *, unsigned long *, const unsigned char *, unsigned long))dlsym(z, "compress");
++              if (!compress || compress(out, &m, in, n) != 0) return 1;
++              fwrite(out, 1, m, stdout);
++              return 0;
++            }
++          '';
++          dontUnpack = true;
++          buildInputs = [ pkgs.zlib ];
++          buildPhase = "$CC -O2 -o nixmass-deflate $src -ldl";
++          installPhase = "install -Dm755 nixmass-deflate $out/bin/nixmass-deflate";
++        };
++      };
++    };
++}

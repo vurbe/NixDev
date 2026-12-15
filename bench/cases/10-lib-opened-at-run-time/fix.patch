@@ -1,0 +1,12 @@
+--- b/modules/features/deflate.nix
++++ c/modules/features/deflate.nix
+@@ -31,6 +31,9 @@
+           dontUnpack = true;
+           buildInputs = [ pkgs.zlib ];
+           buildPhase = "$CC -O2 -o nixmass-deflate $src -ldl";
++          # dlopen leaves no trace in the binary, so the linker's rpath is
++          # stripped as unused: put zlib back after that.
++          postFixup = "patchelf --add-rpath ${lib.makeLibraryPath [ pkgs.zlib ]} $out/bin/nixmass-deflate";
+           installPhase = "install -Dm755 nixmass-deflate $out/bin/nixmass-deflate";
+         };
+       };

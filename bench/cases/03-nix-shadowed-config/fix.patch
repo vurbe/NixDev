@@ -1,0 +1,21 @@
+--- b/modules/theme.nix
++++ c/modules/theme.nix
+@@ -8,6 +8,7 @@
+ { lib, config, ... }:
+ let
+   inherit (lib) mkOption types;
++  inherit (config) nixmass;
+   hex = types.strMatching "#[0-9a-fA-F]{6}";
+   colour =
+     description:
+@@ -118,8 +119,8 @@
+     flake.nixosModules.theme =
+       { pkgs, config, ... }:
+       let
+-        t = config.nixmass.theme;
+-        f = config.nixmass.fonts;
++        t = nixmass.theme;
++        f = nixmass.fonts;
+         bare = lib.removePrefix "#";
+       in
+       {

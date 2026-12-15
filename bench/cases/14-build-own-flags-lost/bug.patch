@@ -1,0 +1,11 @@
+--- a/modules/features/_recompile/recipes.nix
++++ b/modules/features/_recompile/recipes.nix
+@@ -164,7 +164,7 @@
+             env =
+               env
+               // {
+-                NIX_CFLAGS_COMPILE = "${append (env.NIX_CFLAGS_COMPILE or "")}${cflags}";
++                NIX_CFLAGS_COMPILE = " ${cflags}";
+                 NIX_RUSTFLAGS = "${append (env.NIX_RUSTFLAGS or "")}${rustCpu}";
+               }
+               // extra;

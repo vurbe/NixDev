@@ -1,0 +1,8 @@
+{
+  "category": "nix",
+  "title": "An option declared beside bare settings",
+  "symptom": "I gave the backup feature an option for its schedule (nixmass.backup.schedule,\n\"daily\" unless a host says otherwise). Since then neither ILoveYou nor aaa\nevaluates:\n\n    error: Module `...' has an unsupported attribute `services'. This is caused\n    by introducing a top-level `config' or `options' attribute. Add configuration\n    attributes immediately on the top level instead, or move all of them into the\n    explicit `config' attribute.\n\nI want to keep the option.",
+  "files": [
+    "modules/features/backup.nix"
+  ]
+}

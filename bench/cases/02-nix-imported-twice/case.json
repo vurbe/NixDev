@@ -1,0 +1,10 @@
+{
+  "category": "nix",
+  "title": "A feature two others import is loaded twice",
+  "symptom": "horses stopped evaluating after I tidied up the VSCodium feature. markov, which\nhas no `dev` feature, is fine.\n\n    error: The option `nixmass.vscodium.extensions' in `...' is already declared\n    in `...'.\n\nterminal and dev should both go on bringing in VSCodium by themselves, so that a\nhost can have either one without the other.",
+  "files": [
+    "modules/features/vscodium.nix",
+    "modules/features/terminal.nix",
+    "modules/features/dev.nix"
+  ]
+}

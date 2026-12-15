@@ -1,0 +1,95 @@
+--- b/modules/features/backup.nix
++++ c/modules/features/backup.nix
+@@ -23,50 +23,52 @@
+       description = "When to back up, as a systemd calendar expression.";
+     };
+ 
+-    services.restic.backups.home = {
+-      repositoryFile = "/etc/nixmass/restic-repo";
+-      passwordFile = "/etc/nixmass/restic-password";
+-      initialize = true;
+-      createWrapper = true;
++    config = {
++      services.restic.backups.home = {
++        repositoryFile = "/etc/nixmass/restic-repo";
++        passwordFile = "/etc/nixmass/restic-password";
++        initialize = true;
++        createWrapper = true;
+ 
+-      paths = [ "/home" ];
+-      exclude = [
+-        "/home/*/.cache"
+-        "/home/*/Downloads" # sorted copies live elsewhere, see features/downloads.nix
+-        "/home/*/.local/share/Trash"
+-        "**/node_modules"
+-        "**/target"
+-        "**/.direnv"
+-      ];
+-      extraBackupArgs = [
+-        "--one-file-system"
+-        "--exclude-caches"
+-      ];
++        paths = [ "/home" ];
++        exclude = [
++          "/home/*/.cache"
++          "/home/*/Downloads" # sorted copies live elsewhere, see features/downloads.nix
++          "/home/*/.local/share/Trash"
++          "**/node_modules"
++          "**/target"
++          "**/.direnv"
++        ];
++        extraBackupArgs = [
++          "--one-file-system"
++          "--exclude-caches"
++        ];
+ 
+-      timerConfig = {
+-        OnCalendar = config.nixmass.backup.schedule;
+-        # A laptop is usually off at midnight: run when it next comes up, but
+-        # not in the middle of boot.
+-        Persistent = true;
+-        RandomizedDelaySec = "20min";
+-      };
+-      inhibitsSleep = true;
++        timerConfig = {
++          OnCalendar = config.nixmass.backup.schedule;
++          # A laptop is usually off at midnight: run when it next comes up, but
++          # not in the middle of boot.
++          Persistent = true;
++          RandomizedDelaySec = "20min";
++        };
++        inhibitsSleep = true;
+ 
+-      pruneOpts = [
+-        "--keep-daily 7"
+-        "--keep-weekly 4"
+-        "--keep-monthly 12"
+-      ];
+-    };
++        pruneOpts = [
++          "--keep-daily 7"
++          "--keep-weekly 4"
++          "--keep-monthly 12"
++        ];
++      };
+ 
+-    systemd.services.restic-backups-home = {
+-      unitConfig.ConditionPathExists = [
+-        "/etc/nixmass/restic-repo"
+-        "/etc/nixmass/restic-password"
+-      ];
+-      serviceConfig = {
+-        Nice = 10;
+-        IOSchedulingClass = "idle";
++      systemd.services.restic-backups-home = {
++        unitConfig.ConditionPathExists = [
++          "/etc/nixmass/restic-repo"
++          "/etc/nixmass/restic-password"
++        ];
++        serviceConfig = {
++          Nice = 10;
++          IOSchedulingClass = "idle";
++        };
+       };
+     };
+   };

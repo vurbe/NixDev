@@ -1,0 +1,8 @@
+{
+  "category": "library",
+  "title": "Programs using a library miss what it depends on",
+  "symptom": "packages.libtrustline builds. Everything that uses it fails, such as\npackages.trustline:\n\n    Package zlib was not found in the pkg-config search path.\n    Package 'zlib', required by 'trustline', not found\n\nMore programs are going to use this library. None of them should have to know\nthat it is built on zlib.",
+  "files": [
+    "modules/features/trustline.nix"
+  ]
+}

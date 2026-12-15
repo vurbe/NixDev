@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# aider[:model]  bin/delegate with the files the task names. No model: the local one.
+set -euo pipefail
+git init -q . && jj git init --colocate >/dev/null 2>&1
+mapfile -t all <<<"$BENCH_FILES"
+files=()
+for f in "${all[@]}"; do [[ -f "$f" ]] && files+=("$f"); done
+model=(); [[ -z "${1:-}" ]] || model=(-m "$1")
+"$NIXDEV_ROOT/bin/delegate" -C "$PWD" "${model[@]}" -r CLAUDE.md "@$BENCH_TASK" "${files[@]}"

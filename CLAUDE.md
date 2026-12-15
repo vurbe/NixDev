@@ -14,13 +14,20 @@ you mean; a change to NixMass never belongs in the workspace history.
 ```
 flake.nix              inputs + outputs glue (4 systems)
 nix/devshell.nix       every tool in the shell; add packages here
+nix/llama-cpp.nix      the local model's server: CUDA 12 + Vulkan, every CPU variant
+nix/lookup.{nix,py}    option search on the NPU; nix/npu-compiler.nix is its compiler
 nix/claude-plugin.nix  Claude plugin built with claude-nix (nixd + bash LSP, skills, agent)
 bin/nx                 run nix on the source jj tracks (no git fetcher)
 bin/check              verify a flake (fmt, statix, deadnix, nix flake check)
 bin/vmtest             list and run NixMass's NixOS VM tests, one at a time
 bin/sizes              the 500-line limit on code files, both repos (a step of bin/check)
 mcp/                   MCP server `nixdev`: these commands as typed tools (TypeScript)
-bin/delegate           hand one bounded edit to aider
+bin/llm                the local model server: start, stop, status, fetch
+bin/draft              a first attempt from the local model; changes nothing
+bin/delegate           hand one bounded edit to aider, on the local model
+bin/lookup             find NixOS options by what they do, on the NPU
+bin/bench              score an AI setup on 15 NixMass bugs (bench/README.md)
+bin/corpus             nixpkgs modules and tests as tuning text
 context.md             what has been built, how far it was verified, traps, work log
 .mcp.json              MCP servers: mcp-nixos, and nixdev (`./bin/nx run .#nixdev-mcp`)
 .claude/settings.json  ECC plugin, project scope
@@ -66,24 +73,53 @@ Workspace-only rules:
   assumes git).
 
 
+## Draft first
+
+For an edit task (not a question, a lookup or a one-line fix), before editing:
+
+1. Start a draft: the `draft` MCP tool, or `bin/draft "<task>" <file>...` in
+   the background. Write the task out in full; the local model reads both
+   rule books, `context.md` and the named files, but not the conversation.
+2. Keep working on the task meanwhile. Form your own view first.
+3. Before the first edit, read the draft against that view. Keep what is
+   right; correct it specifically, hunk by hunk, instead of starting over.
+   Every option or package name in it is unverified until looked up.
+4. Say in the report what the draft got wrong, if it mattered. If the same
+   mistake comes back, fix the cause: a rule or a trap in the rule books,
+   which the model reads next time.
+
+A draft that is late or useless is dropped; it never holds up the work.
+Drafts, corrections and transcripts are not collected as training data.
+
+The model is served by `bin/llm` (llama.cpp, `127.0.0.1:8137`, started on
+demand, unloads itself when idle). `qwen4` is the one installed; `flash-next`
+scored no better and was deleted (`bin/llm fetch flash-next`, 84 GB, brings it
+back; then `bin/draft -m flash-next`). `bin/corpus` exports nixpkgs' modules
+and tests as text for tuning a model later.
+
+**Change a model, a prompt or a setting only with a score.** `bin/bench run
+--setup <name>` before and after; `bench/README.md` says how to read it. What
+published benchmarks promise has been wrong here in both directions. Never put
+`bench/cases/` in a prompt: it holds the answers.
+
 ## Delegating to aider
 
-`bin/delegate` runs aider non-interactively through the local LiteLLM harness
-(`~/Projects/MarkovDiedSoICanChain`, started on demand). Use it for a task that
+`bin/delegate` runs aider non-interactively on the local model (`bin/llm`,
+started on demand). Use it for a task that
 is **one focus, named files, fully specified**: mechanical renames, splitting a
 file along lines already decided, adding an option to an existing module by
 pattern, writing comments or docs.
 
 ```
 bin/delegate [-C repo] [-m model] [-r readonly]... "<task>" <file>...
-bin/delegate -m local-small "Rename myMachine to yoga2019 everywhere in these files" \
+bin/delegate "Rename myMachine to yoga2019 everywhere in these files" \
   modules/hosts/LenovoYoga2019/default.nix modules/hosts/LenovoYoga2019/configuration.nix
 ```
 
 - Default repo is `NixMass`; file paths are relative to it. aider edits only
   the listed files and never commits.
-- Default model `auto-code` routes by difficulty. Pin `-m local-small` for
-  trivial edits, `-m claude-haiku` / `claude-sonnet` for more.
+- Default model is the local one. `-m <name>` takes any model aider knows,
+  with its API key in the environment.
 - Put everything the model needs in the task: exact names, the pattern to
   follow (`-r` a file that shows it), and what must not change. It cannot see
   this conversation.
@@ -118,6 +154,6 @@ bin/delegate -m local-small "Rename myMachine to yoga2019 everywhere in these fi
   server is pinned and needs no Python fetch at session start.
 - **nixdev** (MCP, from `.mcp.json`, source in `mcp/`): `nixmass_eval`,
   `nixmass_hosts`, `check`, `vmtest_list`, `vmtest_run`, `module_sizes`,
-  `context_read`. The same commands as `bin/`, with typed results; any MCP
+  `draft`, `option_search`, `context_read`. The same commands as `bin/`, with typed results; any MCP
   client can use them, not only Claude Code. Builds are queued one at a time.
   A new server in `.mcp.json` has to be approved once when the session starts.

@@ -224,6 +224,76 @@ export const contracts = {
       required: ["limit", "over", "largest"],
     } as const,
   }),
+  draft: contract({
+    name: "draft",
+    description:
+      "Ask the local model for a first attempt at a task: a plan, a unified diff, and the names it is unsure of. Changes nothing. " +
+      "The answer is a guess to check and correct, never to apply unread. Takes a minute or more; start it, keep working, read it before editing.",
+    input: {
+      type: "object",
+      properties: {
+        task: { type: "string", pattern: "\\S", description: "The whole task: the model sees the rule books and the files, not this conversation" },
+        files: {
+          type: "array",
+          items: { type: "string", pattern: "^[^-/]" },
+          description: "Files to show the model, relative to the repo",
+        },
+        repo: { type: "string", enum: ["nixmass", "workspace"], description: "Default nixmass" },
+        model: {
+          type: "string",
+          enum: ["qwen4", "flash-next"],
+          description: "Default: the one running, else qwen4. flash-next is larger and takes several minutes",
+        },
+      },
+      required: ["task"],
+    } as const,
+    output: {
+      type: "object",
+      properties: {
+        draft: { type: "string" },
+        seconds: { type: "integer", minimum: 0 },
+        prompt_tokens: { type: "integer", minimum: 0 },
+        output_tokens: { type: "integer", minimum: 0 },
+        truncated: { type: "boolean", description: "Cut off at the token limit" },
+      },
+      required: ["draft", "seconds", "prompt_tokens", "output_tokens", "truncated"],
+    } as const,
+  }),
+  option_search: contract({
+    name: "option_search",
+    description:
+      "Find NixOS options by what they do, among those a NixMass host really has: NixOS at its pin, the inputs' modules and nixmass.*. " +
+      "Runs on the NPU. Good for \"which option does X\"; of no use for explaining an error.",
+    input: {
+      type: "object",
+      properties: {
+        text: { type: "string", pattern: "\\S", description: "What the option should do, in words" },
+        host: { type: "string", pattern: "^[A-Za-z0-9_][A-Za-z0-9_-]*$", description: "Default horses" },
+        count: { type: "integer", minimum: 1, maximum: 50, description: "Default 10" },
+      },
+      required: ["text"],
+    } as const,
+    output: {
+      type: "object",
+      properties: {
+        options: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              name: { type: "string" },
+              type: { type: "string" },
+              default: { type: "string" },
+              description: { type: "string" },
+              score: { type: "integer", description: "Closeness in percent; over 100 when the text names the option" },
+            },
+            required: ["name", "type", "default", "description", "score"],
+          },
+        },
+      },
+      required: ["options"],
+    } as const,
+  }),
   context_read: contract({
     name: "context_read",
     description: "The workspace's context.md: what has been built, how far it was verified, traps, the work log.",
@@ -240,6 +310,8 @@ export type ToolName = keyof typeof contracts;
 export type Input<N extends ToolName> = Infer<(typeof contracts)[N]["input"]>;
 export type Output<N extends ToolName> = Infer<(typeof contracts)[N]["output"]>;
 
-/** What `bin/vmtest --json` and `bin/sizes --json` print: the same shapes the tools return. */
+/** What the scripts print with --json: the same shapes the tools return. */
 export const vmtestJson = contracts.vmtest_run.output;
 export const sizesJson = contracts.module_sizes.output;
+export const draftJson = contracts.draft.output;
+export const lookupJson = contracts.option_search.output;

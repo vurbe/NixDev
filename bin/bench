@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# bench: score an AI setup on 15 bugs planted in NixMass.
+#
+#   bin/bench list                       the cases
+#   bin/bench task --case 07             what an AI is told
+#   bin/bench selftest [--why]           every bug fails unfixed, passes fixed
+#   bin/bench run --setup local:high     score a setup (bench/setups/<name>)
+#   bin/bench report                     every result so far, side by side
+#
+# bench/README.md has the rest: setups, scoring, adding a case.
+set -euo pipefail
+ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+if ! command -v bun >/dev/null 2>&1; then
+  exec "$ROOT/bin/nx" -C "$ROOT" develop . --command "$ROOT/bin/bench" "$@"
+fi
+exec bun run "$ROOT/bench/run.ts" "$@"

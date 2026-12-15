@@ -118,6 +118,26 @@ test("module_sizes reads the JSON even when the script exits 1 for files over th
   expect(calls[0]).toEqual(["/w/bin/sizes", "--json", "--limit", "300"]);
 });
 
+test("draft passes the task as one argument and holds the script to its contract", async () => {
+  const answer = { draft: "plan", seconds: 9, prompt_tokens: 100, output_tokens: 5, truncated: false };
+  const { env, calls } = fake({ draft: { stdout: JSON.stringify(answer) } });
+  const result = await call(env, "draft", { task: "-t; echo hi", files: ["modules/theme.nix"] });
+  expect(result["structuredContent"]).toEqual(answer);
+  expect(calls[0]).toEqual(["/w/bin/draft", "--json", "-C", "/w/NixMass", "--", "-t; echo hi", "modules/theme.nix"]);
+  expect((await call(env, "draft", { task: "x", files: ["/etc/shadow"] }))["isError"]).toBe(true);
+  expect(calls.length).toBe(1);
+});
+
+test("draft and option_search pass their choices on", async () => {
+  const found = { options: [{ name: "a.b", type: "boolean", default: "false", description: "B.", score: 71 }] };
+  const { env, calls } = fake({ lookup: { stdout: JSON.stringify(found) } });
+  expect((await call(env, "option_search", { text: "--devices", host: "markov", count: 3 }))["structuredContent"]).toEqual(found);
+  expect(calls[0]).toEqual(["/w/bin/lookup", "--json", "-H", "markov", "-n", "3", "--", "--devices"]);
+  expect((await call(env, "option_search", { text: "x", host: "../x" }))["isError"]).toBe(true);
+  await call(env, "draft", { task: "x", model: "flash-next" });
+  expect(calls[1]).toEqual(["/w/bin/draft", "--json", "-C", "/w/NixMass", "-m", "flash-next", "--", "x"]);
+});
+
 test("check and context_read", async () => {
   const { env } = fake({ check: { code: 1, stdout: "== FAIL\n" } });
   expect((await call(env, "check", { target: "workspace" }))["structuredContent"]).toEqual({ pass: false, tail: "== FAIL" });

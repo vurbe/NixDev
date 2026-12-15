@@ -1,0 +1,28 @@
+--- a/modules/features/ssh.nix
++++ b/modules/features/ssh.nix
+@@ -133,9 +133,7 @@
+       config = {
+         services.openssh = {
+           enable = true;
+-          # sshd will not run a key lookup from a directory others can write
+-          # to, and /nix/store is group-writable; hence the copy in /etc.
+-          authorizedKeysCommand = "/etc/ssh/nixmass-keys %u %t %k";
++          authorizedKeysCommand = "${exe} _keys %u %t %k";
+           authorizedKeysCommandUser = owner;
+           settings = {
+             PasswordAuthentication = false;
+@@ -151,14 +149,6 @@
+               ${lib.optionalString cfg.screenCode "AuthenticationMethods publickey,keyboard-interactive"}
+           '';
+         };
+-        environment.etc."ssh/nixmass-keys" = {
+-          mode = "0555";
+-          text = ''
+-            #!${pkgs.runtimeShell}
+-            exec ${exe} _keys "$@"
+-          '';
+-        };
+-
+         # Only the join account is ever asked for more than a key, so these
+         # rules are the whole of that step (sshd's password stack holds
+         # nothing else, passwords being off): make and show a code, say where

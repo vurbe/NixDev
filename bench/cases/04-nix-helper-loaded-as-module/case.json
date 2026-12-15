@@ -1,0 +1,10 @@
+{
+  "category": "nix",
+  "title": "A helper file picked up as a flake module",
+  "symptom": "I moved the nixmass-pdf script out of office.nix into its own file,\nmodules/features/office-pdf.nix, and office.nix imports it. Nothing evaluates any\nmore, not even hosts without the office feature:\n\n    error: function 'anonymous lambda' called with unexpected argument 'self'\n       at /nix/store/...-source/modules/features/office-pdf.nix:3:1\n\nbut office.nix does not pass any `self`. I do want the script in a file of its\nown, not back inside office.nix.",
+  "files": [
+    "modules/features/office.nix",
+    "modules/features/office-pdf.nix",
+    "flake.nix"
+  ]
+}

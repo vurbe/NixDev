@@ -1,0 +1,8 @@
+{
+  "category": "ssh",
+  "title": "A global sshd setting that only one account gets",
+  "symptom": "Logins from a laptop that went to sleep hang around on horses for hours, so I set\na 30 second keepalive in the ssh feature. The line is in /etc/ssh/sshd_config, sshd was\nrestarted and does not complain, and dead sessions still stay for hours. `sshd -T`\nsays clientaliveinterval 0.",
+  "files": [
+    "modules/features/ssh.nix"
+  ]
+}

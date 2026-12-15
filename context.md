@@ -8,7 +8,7 @@ items in or out of "Open", and record any new trap. Rules live in `CLAUDE.md`
 and `NixMass/CLAUDE.md`; this file is state and know-how, not rules. When the
 two disagree, the code and the rule books win and this file gets fixed.
 
-Last updated: 2026-12-14.
+Last updated: 2026-12-15.
 
 ## Where things are
 
@@ -49,6 +49,10 @@ Run from the workspace root unless noted.
 | Run a VM test | `bin/vmtest ssh`, `bin/vmtest --all`, `--rerun` to defeat the cache |
 | Poke at a test's VMs by hand | `bin/vmtest --driver ssh` |
 | One package | `nx build --no-link .#packages.x86_64-linux.<name>` |
+| First attempt from the local model | `bin/draft "<task>" <file>...` (changes nothing) |
+| Local model server | `bin/llm start [qwen4\|flash-next]`, `stop`, `status`, `fetch`, `log` |
+| Which option does X | `bin/lookup [-H host] "<what it does>"` (NPU) |
+| Score an AI setup | `bin/bench run --setup local:low@3000 --label <name>`, `bin/bench report` |
 | Hand a mechanical edit to aider | `bin/delegate "<task>" <file>...` |
 | nixpkgs options and packages | the `mcp__nixos__nix` tool |
 | NixMass's own shell (standalone) | `cd NixMass` with direnv, or `nx -C NixMass develop` |
@@ -56,7 +60,7 @@ Run from the workspace root unless noted.
 
 The same commands are MCP tools on the `nixdev` server (`.mcp.json`, source
 in `mcp/`): `nixmass_eval`, `nixmass_hosts`, `check`, `vmtest_list`,
-`vmtest_run`, `module_sizes`, `context_read`. Prefer them when available:
+`vmtest_run`, `module_sizes`, `draft`, `option_search`, `context_read`. Prefer them when available:
 results come back as checked JSON instead of text to parse. `bin/vmtest
 --json` and `bin/sizes --json` print the same shapes.
 
@@ -182,6 +186,12 @@ Levels: E = evaluates, B = builds, V = VM test passed, H = ran on hardware.
 
 Environment:
 
+- **nixpkgs' NPU driver has no compiler**: every model then fails with
+  ZE_RESULT_ERROR_UNSUPPORTED_FEATURE. `nix/npu-compiler.nix` adds Intel's; its
+  version must equal `intel-npu-driver`'s (asserted).
+- The local model without thinking is poor (4 of 15 in `bin/bench`), with
+  unlimited thinking slow (13 minutes a case). Cap it: `thinking_budget_tokens`.
+- `pkill -f`/`pgrep -f` match the calling shell too: write `ru[n].ts`.
 - **Fact-Forcing Gate (ECC hook).** The first Bash call of a session and the
   first Write/Edit of each file are denied until the reply text states: who
   imports or calls the file (for a new document: what it supersedes and
@@ -210,6 +220,10 @@ Environment:
 
 Nix and NixOS:
 
+- A module that declares `options` must put its settings under `config = { }`;
+  `options.x` beside a bare `systemd.…` or `environment.…` fails evaluation.
+- A MoE model's speed is decided by the CPU code: check the build has AVX2
+  (upstream's Nix package does not) before touching GPU settings.
 - A `flake.nixosModules.<x>` imported by two features fails with "option
   already declared": flake-parts gives it no `key`. Give the feature one
   (`{ key = "nixmass-feature-<x>"; imports = [ module ]; }`, as `vscodium`
@@ -293,6 +307,12 @@ Nix and NixOS:
   with the environment overrides in its header. Building it also runs
   `writeShellApplication`'s shellcheck, which `nix flake check` does not.
 
+- KDE global shortcuts: kglobalacceld ignores a `share/kglobalaccel` file with
+  `NoDisplay=true`, reads no system-wide default, and deletes user entries
+  that equal the default (so they cannot serve as a "done" marker).
+- niri refuses software renderers on a TTY: in a VM, nest it in cage
+  (`tests/clipboard.nix`). `pgrep -f` in a test script matches itself.
+
 ## Open
 
 Nothing is in progress. Not started, and only if the user asks:
@@ -323,6 +343,47 @@ Nothing is in progress. Not started, and only if the user asks:
 
 Newest first. One entry per task: what changed, how it was verified, where
 it ended up.
+
+- **2026-12-15, bigger model, NPU and iGPU, `bin/bench` (session on `horses`).**
+  `bench/`: 15 planted bugs, `selftest` ok on all. Solved, one run each:
+  Qwen4 without thinking 4, with option hits added 4, thinking capped at
+  3,000 tokens 11; aider 8, with that thinking 10; Qwen3.8-Flash-Next (125B,
+  IQ3_XXS, 84 GB on disk) 10, at 165 s a case against 62. On the three both
+  missed (06, 07, 10), 8,000 tokens of thinking: one each. So `qwen4` stays
+  the default; `bin/draft` and `bin/delegate` now think (3,000). `bin/llm`
+  serves either model and drafts from the context (`ngram-mod`: 24 -> 53
+  tokens/s on edits). NPU: works, runs `bin/lookup` / `option_search` (25,346
+  options indexed in 265 s, 26 ms a query). iGPU: can hold the experts, but is
+  slower than the CPU (9.9 tokens/s all, 14.5 ten layers, 22.2 none); only a
+  fallback for lookup. Bug found in the suite: a DNS outage was scored as a
+  wrong answer; now retried, all answers regraded. Not verified: `claude`
+  setup (costs quota), repeated runs, other machines. Flash-Next's
+  weights were deleted afterwards; `bin/llm fetch flash-next` gets them back.
+
+- **2026-12-15, local model, draft-first (session on `horses`).** Qwen4-35B-A3B
+  (Q4_K_M, 35 GB, `~/.local/share/nixdev-llm`) on upstream llama.cpp b13304
+  (`nix/llama-cpp.nix`, CUDA 12.9 + Vulkan): `bin/llm`, `bin/draft`, MCP tool
+  `draft`, `bin/corpus`; `bin/delegate` moved off the missing LiteLLM harness.
+  Verified: 18k-token prompt at 516 tok/s in, 24 out; two drafts (24 and
+  46 s; one had the `options` mistake now in Traps); an aider edit in a
+  scratch repo (14 s); `mcp` check and `bin/check .` PASS. Not verified:
+  unloading when idle, other machines. Not used: the NPU (no driver in
+  user space, no sign llama.cpp's preview backend runs this model on it);
+  the Intel iGPU failed to load it. No weights tuned.
+
+- **2026-12-14, cursor-clip replaces cliphist on every host.** New feature
+  `clipboard` (imported by `niri`, `plasma`), tack pin `cursor-clip` v1.1.0
+  (nixpkgs' snapshot has no image thumbnails); `nixmass-clipboard` is gone,
+  and with it opening a chosen image in GIMP. Verified: `bin/check` PASS;
+  `test-clipboard` (copied picture's pixels on screen after Super+V, Plasma
+  twice across a reboot, niri nested in cage). `ILoveYou` was already QWERTY
+  (`us`, kanata off): no change. Its full toplevel builds. NixMass `cfaa449e`, pushed; not switched.
+
+- **2026-12-14, `nixmass-tpm-enroll` did not build on `ILoveYou`.** One LUKS
+  device makes its `for dev in` loop a single literal word: shellcheck
+  SC2043, fatal in `writeShellApplication`, unseen by `nix flake check`.
+  Disabled on that line in `luks-tpm.nix`; the script builds for both LUKS
+  hosts. NixMass `1ba3898a`, pushed.
 
 - **2026-12-14, Nautilus, PDFs by page count, displays, recompile quirks
   (session on `horses`).** NixMass `d5acb0e2`. `filemanager`: Nautilus
@@ -387,110 +448,48 @@ it ended up.
 - **2026-12-13, caches and browser profiles on `horses`' Optane.** Host
   file: tmpfiles make `/nix/fast/plswork/{cache,zen,helium}` and link
   `~/.cache`, `~/.config/zen`, `~/.config/net.imput.helium` to them (`L`,
-  never replacing what exists, so `~/.cache` and Zen's existing profile are
-  moved by hand once; commands in the host file). No `~/.zen` link: Zen
-  uses the XDG path here and a legacy dir would switch it to a new profile.
-  Build dir needed nothing: Nix 2.34's default `build-dir` is
-  `/nix/var/nix/builds`, already on the Optane (an earlier claim in this
-  session that builds ran in `/tmp` was wrong). Optane is chipset-attached
-  (root port `80:1b.0`, `8086:7f44`); CPU ports seen: `00:06.0` x16 GPU,
-  `00:01.0` x4 990 PRO, `00:07.x` Thunderbolt; Arrow Lake's Gen4 x4 M.2
-  port does not enumerate (empty slot, presumably). Verified: `bin/check`
-  PASS; the rules run against a scratch root (links made, existing
-  directories left alone). Not switched.
+  never replacing what exists; move by hand once, commands in the host
+  file). No `~/.zen` link: it would switch Zen to a new profile. Nix 2.34
+  already builds in `/nix/var/nix/builds`, on the Optane. Verified:
+  `bin/check` PASS; rules run against a scratch root. Not switched.
 
-- **2026-12-13, rebuild warnings and a `horses` review (session on
-  `horses`).** The user pasted a `nixos-rebuild` log: nodejs deprecation
-  warnings and "channels exist, but channels have been disabled".
-  nodejs: nixpkgs' `nodejs` is now a symlinkJoin whose passthru forwards
-  nearly every attribute (`buildInputs`, even `drvAttrs`) to nodejs-slim with
-  a warning; the `recompile` walk (`_recompile/recipes.nix`) read
-  `buildInputs` on it. The walk now steps from a nodejs to its nodejs-slim
-  (found as `pkgs.nodejs-slim_<major>`, kept only if its path is one of the
-  join's `paths`) and reads nothing else from it. Channels: left by
-  `nixos-install`'s channel copy; `minimal` now removes root's channel links
-  with tmpfiles, and `install.sh` passes `--no-channel-copy`. horses'
-  hardware read off the machine: Intel BE200 Wi-Fi (not MT7925), RTL8126
-  confirmed, Optane is the 905P add-in card behind the chipset (the CPU x16
-  slot holds the GPU), 990 PRO on CPU lanes, 20 threads, 62 GiB; VMD off.
-  Host comments, `NixMass/CLAUDE.md`, `STARTUP.md`, `wifi.nix` header fixed.
-  Verified: `bin/check` PASS; all four hosts evaluate with no warning
-  (`--no-eval-cache`); recompile manifests identical on `horses`, `markov`,
-  `aaa`, and on `ILoveYou` a superset (nodejs-slim 22 and 24 themselves
-  added, nothing lost); Optane queue settings and APST read back live. Not
-  verified: the tmpfiles cleanup (next switch; the pre-switch warning shows
-  once more), `--no-channel-copy` in a real install (`test-install` does
-  not run `nixos-install`). NixMass `d5acb0e2`.
+- **2026-12-13, rebuild warnings and a `horses` review.** The recompile walk
+  steps from nodejs to nodejs-slim without reading its deprecated attributes;
+  root's old channel links go through tmpfiles, `install.sh` passes
+  `--no-channel-copy`; horses' hardware read off the machine. Verified:
+  `bin/check`; four hosts evaluate without a warning. Not verified:
+  `--no-channel-copy` in a real install. NixMass `d5acb0e2`.
 
 - **2026-12-13, Claude Code from the flake, NixMass dev shell, bash LSP.**
-  NixMass: tack pin `claude-code` (2.1.346) in `features/terminal.nix`;
-  `modules/devshell.nix`, `.envrc`, `.gitignore`; `programs.direnv` moved
-  into `terminal` (only the Yoga had it). Workspace: input `claude-code` at
-  the same rev, `claude-pinned` and the shell's `claude` one wrapper
-  (`mkClaude` hardcodes `pkgs.claude-code`), bash LSP in the plugin.
-  Verified: `bin/check` PASS for both flakes; hosts evaluate to 2.1.346 with
-  direnv on; plugin, `claude-pinned` and both shells build, and `direnv exec`
-  enters NixMass's shell. Not verified: the bash LSP attaching; not switched.
+  Pin `claude-code` in both flakes, `modules/devshell.nix`, `.envrc`, direnv
+  in `terminal`. Verified: both checks, shells build and are entered. Not
+  verified: the bash LSP attaching.
 
-- **2026-12-13, `recompile` fills the CPU (session on `horses`).** `_worker`
-  admits a package while fewer than `nixmass.recompile.load` threads are
-  runnable, capped by `jobs` (`horses`: 20 and 12; defaults 0 and 1);
-  in-flight count kept as tally markers. The unit runs at SCHED_IDLE /
-  idle IO, since its builds never ran under the daemon's policy. The walk
-  moved to `_recompile/recipes.nix` (derivation paths identical). New
-  override `NIXMASS_RECOMPILE_STOP`. Verified: `bin/check` PASS; the worker
-  run by hand on throwaway derivations (56.5 s serial, 6.4 s at 12/20) and a
-  graceful stop with 12 in flight. Also: `jj git init --colocate` in both
-  repos on `horses`.
+- **2026-12-13, `recompile` fills the CPU.** `_worker` admits by runnable
+  threads (`load`) up to `jobs`; the unit runs at SCHED_IDLE. Verified: run
+  by hand on throwaway derivations (56.5 s serial, 6.4 s at 12/20).
 
 - **2026-12-13, QWERTY on `ILoveYou`.** NixMass `65a8e324`: the Yoga no
-  longer imports `kanata` (`markov` never did); `aaa` and `horses` keep Hands
-  Down Neu. `kanata.nix`/`kanata.kbd` unchanged apart from the header.
-  Verified: `bin/check` passes; `services.kanata.enable` evaluates false on
-  `ILoveYou` and `markov`, true on `aaa` and `horses`. Also this session:
-  walked the user through installing `horses`; the login is `plswork` /
-  `horses`, and the kanata service is `kanata-default` (`systemctl stop`
-  gives QWERTY until reboot).
+  longer imports `kanata`; `aaa` and `horses` keep Hands Down Neu. Verified:
+  `bin/check`; `services.kanata.enable` per host. `systemctl stop
+  kanata-default` gives QWERTY until reboot.
 
 - **2026-12-13, hardware research, Plasma on `ILoveYou`, QuickBooks
-  launcher.** NixMass `65a8e324`. `aaa`: whole-drive layout (2 GiB ESP by
-  label, LUKS in 4 KiB sectors), Wi-Fi notes from this machine. `ILoveYou`:
-  niri/brightness/filemanager out, Plasma in, iio sensors, gnome-keyring
-  kept. `wifi`: MT7925 power-save rule moved in from `markov`. `horses`:
-  Optane queue rules, Bluetooth, board notes. `windows-vm`: virtio disk and
-  driver CD at creation, `nixmass-winapp` with menu entries. Verified:
-  `bin/check` passes; `test-install` passes after it caught an unaligned
-  LUKS partition in the first version of the `aaa` layout; launcher and VM
-  script build (shellcheck), usage and no-VM paths run, FreeRDP 3.31 accepts
-  `/args-from:stdin`. Not verified: anything against Windows, Plasma on the
-  Yoga, the udev rules on real devices; `horses`' Wi-Fi and Ethernet chips
-  are from the board's specification.
+  launcher.** NixMass `65a8e324`. `aaa` whole-drive layout; `ILoveYou` on
+  Plasma; MT7925 rule moved to `wifi`; `horses` Optane rules; `windows-vm`
+  virtio and `nixmass-winapp`. Verified: `bin/check`, `test-install`, scripts
+  build and error paths run. Not verified: anything against Windows.
 
 - **2026-12-13, MCP server, 500-line limit, state inventory.** Workspace:
-  `mcp/` (server `nixdev`, seven tools, contracts in TypeScript), `bin/sizes`,
-  `--json` for `bin/vmtest`, a size step in `bin/check`, flake package
-  `nixdev-mcp` and check `mcp`. NixMass (`3d59d693`, pushed to `main`): `ssh.nix` 588 to 283
-  and `recompile.nix` 843 to 429 lines by moving their scripts to `_ssh/` and
-  `_recompile/`; environment overrides documented in file headers; rules and
-  the state table in `NixMass/CLAUDE.md`. Verified: derivation paths of all four host toplevels, every package
-  and `test-ssh` are identical before and after the split (only `install`
-  differs, by its embedded source); `test-install` reran and passes; `bin/check`
-  passes for both flakes; the `mcp` check passes (`tsc` strict, 13 tests);
-  every tool was called on the live server. Not verified: the server being
-  picked up by a restarted Claude Code session.
-- **2026-12-13, workspace tooling.** Added `bin/vmtest`, `shellcheck` and
-  `shfmt` to the dev shell, the `nixos-vm-test` and `nixmass-feature` skills,
-  and this file (imported by `CLAUDE.md`). Verified: `bin/check .` passes, the plugin builds with all four skills,
-  `bin/vmtest` lists and runs both tests (cache hits) and is shellcheck
-  clean. Not verified: the skills loading in a restarted session.
-  Committed with the entry above as workspace `main`; not pushed.
+  `mcp/`, `bin/sizes`, `--json` for `bin/vmtest`. NixMass `3d59d693`: `ssh`
+  and `recompile` split into `_ssh/` and `_recompile/`, derivation paths
+  identical before and after. Verified: both checks, 13 MCP tests.
+- **2026-12-13, workspace tooling.** `bin/vmtest`, `shellcheck`, `shfmt`,
+  two skills, and this file. Verified: `bin/check .`, plugin builds.
 - **2026-12-13, NixMass `d4d547df` (pushed to `main`).** Install script,
   host-name first password with the TPM-enrol guard, ssh trust table
   replacing the shared key. `test-ssh` and `test-install` pass; flake check
   evaluates. Found and fixed the 4 KiB LUKS alignment problem on `aaa`.
-- **2026-12-13, NixMass `2a7d965f`.** "check bfr clone": the user's commit
-  before cloning onto another machine.
 - **2026-12-12, NixMass `5d5a6ef4`.** Four hosts, the feature modules and
   `STARTUP.md`; mirror and `recompile fetch` VM-tested then.
-- **2026-12-11.** Workspace created (dev shell, plugin, `nx`, `check`,
-  `delegate`); NixMass reorganised from the user's earlier flake.
+- **2026-12-11.** Workspace created; NixMass reorganised from an earlier flake.

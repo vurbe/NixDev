@@ -1,0 +1,24 @@
+--- a/modules/theme.nix
++++ b/modules/theme.nix
+@@ -116,7 +116,7 @@
+     nixmass.palette = "catppuccin-mocha";
+ 
+     flake.nixosModules.theme =
+-      { pkgs, ... }:
++      { pkgs, config, ... }:
+       let
+         t = config.nixmass.theme;
+         f = config.nixmass.fonts;
+@@ -141,6 +141,12 @@
+           };
+         };
+ 
++        # For scripts that want to know the machine and its colour.
++        environment.etc."nixmass/theme".text = ''
++          host=${config.networking.hostName}
++          accent=${t.accent}
++        '';
++
+         # The Linux console (LUKS prompt, tuigreet) in the same 16 colours.
+         console.colors = map bare t.ansi;
+ 

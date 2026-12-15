@@ -2,7 +2,7 @@
 // (already checked against the contract) and an Env, and reads nothing else:
 // no module-level variables, no process.env, no current directory.
 import { join } from "node:path";
-import { type Input, type Json, type Output, type Schema, type ToolName, sizesJson, validate, vmtestJson } from "./contracts.ts";
+import { type Input, type Json, type Output, type Schema, type ToolName, draftJson, lookupJson, sizesJson, validate, vmtestJson } from "./contracts.ts";
 import { type Runner, type RunResult, type Serial, tail } from "./exec.ts";
 
 export interface Env {
@@ -87,6 +87,22 @@ export const tools: Handlers = {
     const args = ["--json", ...(input.limit === undefined ? [] : ["--limit", String(input.limit)])];
     const result = await bin(env, "sizes", args, 2);
     return parseAs(sizesJson, "bin/sizes --json", result) as Output<"module_sizes">;
+  },
+
+  // Not in the build queue: the model server has its own, one slot.
+  draft: async (input, env) => {
+    const repo = input.repo === "workspace" ? env.root : join(env.root, "NixMass");
+    const args = ["--json", "-C", repo, ...(input.model === undefined ? [] : ["-m", input.model]), "--", input.task, ...(input.files ?? [])];
+    const result = await bin(env, "draft", args, 25);
+    return parseAs(draftJson, "bin/draft --json", result) as Output<"draft">;
+  },
+
+  // The first search of a host reads all its options, which takes minutes.
+  option_search: async (input, env) => {
+    const args = ["--json", ...(input.host === undefined ? [] : ["-H", input.host])];
+    if (input.count !== undefined) args.push("-n", String(input.count));
+    const result = await bin(env, "lookup", [...args, "--", input.text], 25);
+    return parseAs(lookupJson, "bin/lookup --json", result) as Output<"option_search">;
   },
 
   context_read: async (_input, env) => {

@@ -1,0 +1,20 @@
+--- b/modules/hosts/IntelUltra7PC/configuration.nix
++++ c/modules/hosts/IntelUltra7PC/configuration.nix
+@@ -16,7 +16,7 @@
+ { self, ... }:
+ {
+   flake.nixosModules.IntelUltra7PCConfiguration =
+-    { pkgs, ... }:
++    { pkgs, lib, ... }:
+     {
+       imports = [
+         self.nixosModules.IntelUltra7PCHardware
+@@ -61,7 +61,7 @@
+       ];
+ 
+       # Swap is on the Optane here, nearly as quick as compressed memory.
+-      boot.kernel.sysctl."vm.swappiness" = 60;
++      boot.kernel.sysctl."vm.swappiness" = lib.mkForce 60;
+ 
+       networking.hostName = "horses";
+ 

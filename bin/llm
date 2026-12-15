@@ -1,0 +1,143 @@
+#!/usr/bin/env bash
+# llm: the local coding model (llama.cpp) behind bin/draft and bin/delegate.
+#
+#   bin/llm start [model]   start the server if it is not up, wait until it
+#                           answers; another model than asked for is replaced
+#   bin/llm stop            stop it (frees the GPU and the RAM)
+#   bin/llm status          model, address, whether it answers
+#   bin/llm fetch [model]   download a model and verify its SHA-256
+#   bin/llm log             the server's log
+#
+# Models: qwen4 (default) and flash-next (larger, slower)
+#
+# Listens on 127.0.0.1 only. Runs as the transient user unit nixdev-llm, so it
+# outlives the shell but not the login session; after 15 idle minutes it
+# unloads the model by itself and reloads it at the next request.
+#
+# Environment (all optional):
+#   NIXDEV_LLM_MODEL   a name from the list above or a .gguf file
+#   NIXDEV_LLM_PORT    default 8137
+#   NIXDEV_LLM_CTX     context in tokens; default: the model's, below
+# State: ${XDG_DATA_HOME:-~/.local/share}/nixdev-llm: models/ (the weights) and
+# llama-cpp, a link to the built server.
+set -euo pipefail
+
+# Sets what is specific to a model: where it comes from and how it is run.
+describe() {
+  case "$1" in
+    # Qwen4-35B-A3B, Apache-2.0, 35 GB. A mixture of experts: 3B of 35B
+    # parameters work on each token, so the experts can sit in RAM and an 8 GB
+    # card is enough. The last file is its n-gram table, read from disk as used.
+    qwen4)
+      repo=unsloth/Qwen4-35B-A3B-GGUF
+      rev=3260a77d6f04ad2a5b227b1915b6a1d148140fad
+      dir=UD-Q4_K_M
+      files=(Qwen4-35B-A3B-UD-Q4_K_M-0000{1,2}-of-00002.gguf)
+      ctx=65536 batch=4096 tune=()
+      ;;
+    # Qwen3.8-Flash-Next, Qwen Community License (private use is free), 84 GB:
+    # the same design, 125B with 6B at work. 55 GB of it is needed at once,
+    # 29 GB is the table on disk.
+    flash-next)
+      repo=unsloth/Qwen3.8-Flash-Next-GGUF
+      rev=f5d175de2cf7f720d45d6064019a81fcf056e986
+      dir=UD-IQ3_XXS
+      files=(Qwen3.8-Flash-Next-UD-IQ3_XXS-0000{1,2,3,4}-of-00004.gguf)
+      # Reads 200 tokens/s, writes 9 to 12, with 6.9 GB on the card. No RAM to
+      # spare, so no prompt cache beside the context.
+      ctx=49152 batch=2048 tune=(--cache-ram 0 --ctx-checkpoints 2)
+      ;;
+    *.gguf) files=("$1") ctx=65536 batch=4096 tune=() ;;
+    *) echo "llm: no model called $1 (qwen4, flash-next, or a .gguf file)" >&2; exit 2 ;;
+  esac
+}
+
+ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+data="${XDG_DATA_HOME:-$HOME/.local/share}/nixdev-llm"
+models="$data/models"
+asked="${2:-${NIXDEV_LLM_MODEL:-}}"
+name="${asked:-qwen4}"
+describe "$name"
+model="${files[0]}"
+[[ "$model" == /* ]] || model="$models/$model"
+port="${NIXDEV_LLM_PORT:-8137}"
+ctx="${NIXDEV_LLM_CTX:-$ctx}"
+url="http://127.0.0.1:$port"
+
+up() { curl -sf -m 2 "$url/health" >/dev/null; }
+
+loaded() { curl -sf -m 2 "$url/props" | jq -r '.model_path // empty'; }
+
+start() {
+  if up; then
+    # Whoever names no model takes the one that is running.
+    [[ -n "${asked:-}" && "$(loaded)" != "$model" ]] || return 0
+    systemctl --user stop nixdev-llm
+  fi
+  [[ -s "$model" ]] || { echo "llm: no model at $model; run: bin/llm fetch $name" >&2; exit 1; }
+  local server device
+  # Compiled here the first time (a few minutes); the link keeps it from
+  # being garbage collected.
+  "$ROOT/bin/nx" -C "$ROOT" build --out-link "$data/llama-cpp" .#llama-cpp >&2
+  server="$(readlink -f "$data/llama-cpp")/bin/llama-server"
+  # An NVIDIA card through CUDA when there is one, else whatever it finds.
+  device="$("$server" --list-devices 2>/dev/null | sed -nE 's/^ *(CUDA[0-9]+):.*/\1/p' | head -n1)"
+  local args=(
+    --model "$model" --alias local --host 127.0.0.1 --port "$port"
+    --ctx-size "$ctx" --parallel 1 --no-ui --jinja --offline
+    # Measured on horses (265K, GTX 1070 Ti) with an 18,000-token prompt:
+    # reads 516 tokens/s, writes 24. Experts all in RAM, the rest on the
+    # card (5.9 GB). Slower there: more experts on the card, the expert
+    # cache, MTP drafting, more than 8 threads, pinning, Vulkan (150 / 22).
+    --fit off --gpu-layers 99 --cpu-moe
+    --threads 8 --threads-batch 20 --batch-size "$batch" --ubatch-size "$batch"
+    # Guess ahead from text already in the context and check the guesses in one
+    # pass: 24 -> 53 tokens/s when an answer repeats a file, 8% slower when not.
+    --spec-type ngram-mod
+    --sleep-idle-seconds 900
+    "${tune[@]}"
+  )
+  [[ -z "$device" ]] || args+=(--device "$device")
+  systemctl --user reset-failed nixdev-llm 2>/dev/null || true
+  systemd-run --user --quiet --collect --unit=nixdev-llm --nice=5 "$server" "${args[@]}"
+  echo "llm: loading $(basename "$model")" >&2
+  for _ in $(seq 180); do
+    up && return 0
+    systemctl --user is-active --quiet nixdev-llm || break
+    sleep 1
+  done
+  echo "llm: the server did not come up:" >&2
+  journalctl --user -u nixdev-llm -n 20 --no-pager -o cat >&2
+  exit 1
+}
+
+fetch() {
+  mkdir -p "$models"
+  cd "$models"
+  local file want got listing
+  listing="$(curl -sSf "https://huggingface.co/api/models/$repo/tree/$rev/$dir")"
+  for file in "${files[@]}"; do
+    [[ ! -s "$file" ]] || continue
+    want="$(jq -er --arg f "$dir/$file" '.[] | select(.path == $f) | .lfs.oid' <<<"$listing")"
+    # One connection gets about 2 MB/s here, sixteen get 15.
+    aria2c -x16 -s16 -k1M --continue --max-tries=0 --retry-wait=5 --file-allocation=none \
+      --summary-interval=60 --console-log-level=warn --out "$file.part" \
+      "https://huggingface.co/$repo/resolve/$rev/$dir/$file"
+    got="$(sha256sum "$file.part" | cut -d' ' -f1)"
+    [[ "$got" == "$want" ]] || { echo "llm: checksum mismatch, kept as $models/$file.part" >&2; exit 1; }
+    mv "$file.part" "$file"
+    echo "verified $file"
+  done
+}
+
+case "${1:-}" in
+  start) start; echo "$url" ;;
+  stop) systemctl --user stop nixdev-llm ;;
+  status)
+    echo "url:   $url"
+    if up; then echo "up:    $(loaded)"; else echo "down"; exit 1; fi
+    ;;
+  fetch) fetch ;;
+  log) journalctl --user -u nixdev-llm --no-pager -o cat ;;
+  *) sed -n '2,27p' "$0"; exit 2 ;;
+esac

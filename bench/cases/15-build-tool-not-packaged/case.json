@@ -1,0 +1,8 @@
+{
+  "category": "build",
+  "title": "A script that relies on a program nobody gave it",
+  "symptom": "PDFs are meant to open in OnlyOffice when they are short and in Okular from 20\npages on. On horses every PDF opens in Okular, a one-page form too. There is no\nerror message anywhere. When I try it from a shell where I have poppler around it\ndoes the right thing.",
+  "files": [
+    "modules/features/office.nix"
+  ]
+}

@@ -1,0 +1,11 @@
+--- a/modules/features/luks-tpm.nix
++++ b/modules/features/luks-tpm.nix
+@@ -68,8 +68,6 @@
+                   exit 1
+                 fi
+               done < /etc/shadow
+-              # One encrypted drive makes this a loop over one word, which is fine.
+-              # shellcheck disable=SC2043
+               for dev in ${lib.escapeShellArgs devices}; do
+                 echo "Enrolling TPM2 (PCR 7) on $dev; you will be asked for the current passphrase."
+                 systemd-cryptenroll --wipe-slot=tpm2 --tpm2-device=auto --tpm2-pcrs=7 "$dev"

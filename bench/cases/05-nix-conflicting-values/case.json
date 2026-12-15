@@ -1,0 +1,9 @@
+{
+  "category": "nix",
+  "title": "A host disagrees with a feature about one value",
+  "symptom": "horses swaps to an Optane drive, so I want vm.swappiness at 60 there and left at\n150 on the other machines. With that line in horses' host file it does not\nevaluate:\n\n    error: The option `boot.kernel.sysctl.\"vm.swappiness\"' is defined multiple\n    times while it's expected to be unique.\n    - In `.../modules/hosts/IntelUltra7PC/configuration.nix': 60\n    - In `.../modules/features/tuning.nix': 150",
+  "files": [
+    "modules/hosts/IntelUltra7PC/configuration.nix",
+    "modules/features/tuning.nix"
+  ]
+}

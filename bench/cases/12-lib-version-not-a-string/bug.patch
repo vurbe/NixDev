@@ -1,0 +1,14 @@
+--- a/modules/features/_recompile/recipes.nix
++++ b/modules/features/_recompile/recipes.nix
+@@ -100,9 +100,8 @@
+       flags = "-mno-cmpccxadd -mno-avxifma";
+     };
+   };
+-  # "qtbase-6" from qtbase 6.11.2. Some versions are not strings (ruby's is
+-  # an attribute set with __toString) and some are empty.
+-  majorOf = p: builtins.head (lib.splitVersion (toString (p.version or "")) ++ [ "0" ]);
++  # "qtbase-6" from qtbase 6.11.2.
++  majorOf = p: builtins.head (lib.splitVersion p.version);
+   quirkOf =
+     p:
+     let

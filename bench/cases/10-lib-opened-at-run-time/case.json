@@ -1,0 +1,8 @@
+{
+  "category": "library",
+  "title": "A library opened at run time is not found",
+  "symptom": "packages.deflate builds without a warning, zlib is in its buildInputs, and it does\nnot run:\n\n    $ echo hello | nixmass-deflate\n    nixmass-deflate: libz.so.1: cannot open shared object file: No such file or\n    directory\n\nOn the old CachyOS install the same C file worked. It has to work on any machine\nthe package is copied to, with nothing set in the environment.",
+  "files": [
+    "modules/features/deflate.nix"
+  ]
+}

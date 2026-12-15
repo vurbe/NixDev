@@ -1,0 +1,15 @@
+--- a/modules/features/vscodium.nix
++++ b/modules/features/vscodium.nix
+@@ -5,12 +5,8 @@
+ # extension directory is the store: installing more from the marketplace
+ # inside the editor no longer sticks, list them here instead. With none
+ # listed it is plain VSCodium, which installs extensions as usual.
+-#
+-# Imported by terminal.nix and dev.nix both: the `key` lets the module
+-# system load it once however many features import it.
+ _: {
+   flake.nixosModules.vscodium = {
+-    key = "nixmass-feature-vscodium";
+     imports = [
+       (
+         {

@@ -1,0 +1,11 @@
+--- a/modules/features/_ssh/tool.nix
++++ b/modules/features/_ssh/tool.nix
+@@ -264,7 +264,7 @@
+             ;;
+           ${owner} | ${loginUsers})
+             [ "$st" = ok ] || exit 0
+-            if [ "$ttl" -gt 0 ] && [ $(($(now) - ts)) -gt "$ttl" ]; then
++            if [ $(($(now) - ts)) -gt "$ttl" ]; then
+               exit 0
+             fi
+             if [ "$user" = ${owner} ]; then

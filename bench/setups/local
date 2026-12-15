@@ -1,0 +1,112 @@
+#!/usr/bin/env bun
+// local[:effort[@budget]][+options]  one answer from the model bin/llm serves (what bin/draft does,
+// in a form that can be applied). effort: off (default), low, medium, high, xhigh.
+//
+// @budget ends the thinking after that many tokens (default 12000).
+// +options adds the twelve NixOS options bin/lookup finds closest to the task.
+// The model sees NixMass's rule book, the files the task names, and the task. If
+// an edit does not apply it is told so once and may answer again.
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+
+const [how = "off", ...extra] = (process.argv[2] || "off").split("+");
+const [effort = "off", budget = "12000"] = how.split("@");
+const env = process.env;
+const url = Bun.spawnSync([`${env.NIXDEV_ROOT}/bin/llm`, "start"], { stderr: "inherit" }).stdout.toString().trim();
+const files = env.BENCH_FILES!.split("\n");
+
+const system = `You fix bugs in a NixOS flake. Answer with edits in exactly this form and nothing after them:
+
+FILE: path/relative/to/the/repository
+<<<<<<< SEARCH
+lines copied exactly from the file, enough of them to occur only once
+=======
+the lines that replace them
+>>>>>>> REPLACE
+
+Several edits may follow each other, each with its own FILE line. An empty SEARCH
+creates a new file. A line "DELETE: path" removes a file. Change only what the
+task needs.
+
+===== CLAUDE.md =====
+${readFileSync("CLAUDE.md", "utf8")}`;
+const task = readFileSync(env.BENCH_TASK!, "utf8");
+const options = () => {
+  const r = Bun.spawnSync([`${env.NIXDEV_ROOT}/bin/lookup`, "--json", "-n", "12", task], { stderr: "inherit" });
+  if (r.exitCode) throw new Error("bin/lookup failed");
+  return "\n===== Options that exist, perhaps related =====\n" + JSON.parse(r.stdout.toString()).options
+    .map((o: Record<string, string>) => `${o.name} (${o.type}): ${o.description!.slice(0, 400)}`).join("\n") + "\n";
+};
+const user = files.filter((f) => existsSync(f)).map((f) => `===== ${f} =====\n${readFileSync(f, "utf8")}`).join("\n")
+  + (extra.includes("options") ? options() : "") + `\n===== TASK =====\n${task}`;
+
+const usage = { prompt_tokens: 0, output_tokens: 0, rounds: 0 };
+const messages = [{ role: "system", content: system }, { role: "user", content: user }];
+const ask = async () => {
+  const thinking = effort !== "off";
+  const r = await fetch(`${url}/v1/chat/completions`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    // Streamed: an answer that takes minutes would otherwise look like a dead connection.
+    body: JSON.stringify({
+      model: "local", messages, stream: true, stream_options: { include_usage: true }, seed: 1,
+      max_tokens: thinking ? Number(budget) + 6000 : 6000,
+      ...(thinking ? { thinking_budget_tokens: Number(budget) } : {}),
+      ...(thinking ? { temperature: 1.0, top_p: 0.95, top_k: 20 } : { temperature: 0.2, top_p: 0.9 }),
+      chat_template_kwargs: thinking ? { enable_thinking: true, reasoning_effort: effort } : { enable_thinking: false },
+    }),
+  });
+  if (!r.ok || !r.body) throw new Error(`the server answered ${r.status}: ${(await r.text()).slice(0, 400)}`);
+  let text = "", rest = "";
+  const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
+  for (let part = await reader.read(); !part.done; part = await reader.read()) {
+    const lines = (rest + part.value).split("\n");
+    rest = lines.pop()!;
+    for (const line of lines) {
+      if (!line.startsWith("data: ") || line.includes("[DONE]")) continue;
+      const d = JSON.parse(line.slice(6));
+      if (d.error) throw new Error(JSON.stringify(d.error));
+      text += d.choices?.[0]?.delta?.content ?? "";
+      if (d.usage) { usage.prompt_tokens += d.usage.prompt_tokens; usage.output_tokens += d.usage.completion_tokens; }
+    }
+  }
+  usage.rounds++;
+  return text;
+};
+
+// Works on a copy in memory and writes only when every edit applied.
+const apply = (answer: string) => {
+  const after = new Map<string, string | null>();
+  const inside = (p: string) => {
+    if (!resolve(p).startsWith(process.cwd() + "/")) throw new Error(`${p} is outside the repository`);
+    return p;
+  };
+  const read = (p: string) => after.has(p) ? after.get(p) ?? null : existsSync(p) ? readFileSync(p, "utf8") : null;
+  for (const m of answer.matchAll(/^DELETE: *`?([^`\n]+?)`? *$/gm)) after.set(inside(m[1]!), null);
+  const edit = /^FILE: *`?([^`\n]+?)`? *\n+(?:```\w*\n)?<{5,} SEARCH\n([\s\S]*?)^={5,}\n([\s\S]*?)^>{5,} REPLACE/gm;
+  for (const [, path, search, replace] of answer.matchAll(edit)) {
+    const p = inside(path!);
+    const now = read(p);
+    if (!search!.trim()) { after.set(p, (now ?? "") + replace!); continue; }
+    if (now === null) throw new Error(`${p} does not exist`);
+    const n = now.split(search!).length - 1;
+    if (n !== 1) throw new Error(`the SEARCH block for ${p} occurs ${n} times in the file, it must occur once:\n${search}`);
+    after.set(p, now.replace(search!, () => replace!));
+  }
+  if (!after.size) throw new Error("no edit found in the answer");
+  for (const [p, text] of after) {
+    if (text === null) rmSync(p, { force: true });
+    else { mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, text); }
+  }
+};
+
+let problem = "";
+for (let round = 0; round < 2; round++) {
+  const answer = await ask();
+  try { apply(answer); problem = ""; break; }
+  catch (e) {
+    problem = (e as Error).message;
+    messages.push({ role: "assistant", content: answer || "(empty)" }, { role: "user", content: `That could not be applied: ${problem}\nGive all edits again.` });
+  }
+}
+writeFileSync(join(env.BENCH_OUT!, "usage.json"), JSON.stringify(usage));
+if (problem) { console.error(problem); process.exit(1); }

@@ -1,0 +1,23 @@
+--- b/modules/features/ssh.nix
++++ c/modules/features/ssh.nix
+@@ -142,6 +142,9 @@
+             KbdInteractiveAuthentication = cfg.screenCode;
+             PermitRootLogin = "no";
+             AuthenticationMethods = "publickey";
++            # Drop sessions whose other end has gone away.
++            ClientAliveInterval = 30;
++            ClientAliveCountMax = 4;
+           };
+           extraConfig = ''
+             Match User ${owner}
+@@ -149,10 +152,6 @@
+             Match User ${pairUser}
+               ForceCommand ${exe} _table
+               ${lib.optionalString cfg.screenCode "AuthenticationMethods publickey,keyboard-interactive"}
+-
+-            # Drop sessions whose other end has gone away.
+-            ClientAliveInterval 30
+-            ClientAliveCountMax 4
+           '';
+         };
+         environment.etc."ssh/nixmass-keys" = {

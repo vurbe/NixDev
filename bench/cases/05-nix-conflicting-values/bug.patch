@@ -1,0 +1,12 @@
+--- a/modules/hosts/IntelUltra7PC/configuration.nix
++++ b/modules/hosts/IntelUltra7PC/configuration.nix
+@@ -60,6 +60,9 @@
+         self.nixosModules.speech
+       ];
+ 
++      # Swap is on the Optane here, nearly as quick as compressed memory.
++      boot.kernel.sysctl."vm.swappiness" = 60;
++
+       networking.hostName = "horses";
+ 
+       # Core Ultra 7 265K (Arrow Lake-S): the machine to leave compiling,

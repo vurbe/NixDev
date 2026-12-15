@@ -1,0 +1,26 @@
+--- a/modules/features/backup.nix
++++ b/modules/features/backup.nix
+@@ -16,7 +16,13 @@
+ # Restore:  sudo restic-home snapshots
+ #           sudo restic-home restore latest --target /
+ _: {
+-  flake.nixosModules.backup = _: {
++  flake.nixosModules.backup = { config, lib, ... }: {
++    options.nixmass.backup.schedule = lib.mkOption {
++      type = lib.types.str;
++      default = "daily";
++      description = "When to back up, as a systemd calendar expression.";
++    };
++
+     services.restic.backups.home = {
+       repositoryFile = "/etc/nixmass/restic-repo";
+       passwordFile = "/etc/nixmass/restic-password";
+@@ -38,7 +44,7 @@
+       ];
+ 
+       timerConfig = {
+-        OnCalendar = "daily";
++        OnCalendar = config.nixmass.backup.schedule;
+         # A laptop is usually off at midnight: run when it next comes up, but
+         # not in the middle of boot.
+         Persistent = true;

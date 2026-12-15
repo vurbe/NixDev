@@ -54,6 +54,10 @@ pkgs.mkShell {
     typescript # tsc: type-checks mcp/ (also a flake check)
     nodejs # ECC plugin hooks are node scripts
 
+    # --- Local model; bin/llm builds llama.cpp itself when first used ---
+    aider-chat
+    aria2 # bin/llm fetch
+
     claude # the claude-code pin + --plugin-dir; see the note above
   ];
 

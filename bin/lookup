@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# lookup: find NixOS options by what they do, on the NPU.
+#
+#   bin/lookup "refuse ssh passwords"       the ten closest options of horses
+#   bin/lookup -H markov -n 5 "..."         another host, fewer answers
+#   bin/lookup --json "..."                 {"options":[{name,type,default,description,score}]}
+#                                           (contract: lookupJson in mcp/contracts.ts)
+#   bin/lookup --devices                    what this machine can run it on
+#
+# Searches every option the host really has: NixOS at NixMass's pin, the inputs'
+# modules, and nixmass.*. The first search of a host reads them all (about five
+# minutes on the NPU); after that only options whose text changed.
+#
+# Environment: NIXDEV_LOOKUP_DEVICE (NPU, GPU or CPU; default: the first that works).
+# State: ${XDG_DATA_HOME:-~/.local/share}/nixdev-lookup/<host>/.
+set -euo pipefail
+ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+
+host=horses count=10 json=0 devices=0
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -H) host="$2"; shift 2 ;;
+    -n) count="$2"; shift 2 ;;
+    --json) json=1; shift ;;
+    --devices) devices=1; shift ;;
+    --) shift; break ;;
+    -*) sed -n '2,16p' "$0" >&2; exit 2 ;;
+    *) break ;;
+  esac
+done
+[[ "$host" =~ ^[A-Za-z0-9_-]+$ && "$count" =~ ^[0-9]+$ ]] || { echo "lookup: bad host or count" >&2; exit 2; }
+
+data="${XDG_DATA_HOME:-$HOME/.local/share}/nixdev-lookup"
+mkdir -p "$data"
+"$ROOT/bin/nx" -C "$ROOT" build --out-link "$data/tool" .#lookup 2>"$data/build.log" || { cat "$data/build.log" >&2; exit 1; }
+tool="$data/tool/bin/nixdev-lookup"
+if ((devices)); then exec "$tool" devices; fi
+[[ $# -ge 1 ]] || { sed -n '2,16p' "$0" >&2; exit 2; }
+
+src="$("$ROOT/bin/nx" -C "$ROOT/NixMass" --src)"
+options="$(nix build --impure --no-link --print-out-paths --expr "
+  let h = (builtins.getFlake \"path:$src\").nixosConfigurations.$host;
+  in (h.pkgs.nixosOptionsDoc { options = removeAttrs h.options [ \"_module\" ]; warningsAreErrors = false; }).optionsJSON
+" 2>"$data/build.log")" || { cat "$data/build.log" >&2; exit 1; }
+if [[ "$(cat "$data/$host/source" 2>/dev/null)" != "$options" ]]; then
+  "$tool" index "$options/share/doc/nixos/options.json" "$data/$host"
+  echo "$options" > "$data/$host/source"
+fi
+
+if ((json)); then
+  "$tool" query "$data/$host" "$count" <<<"$*"
+else
+  "$tool" query "$data/$host" "$count" <<<"$*" |
+    jq -r '.options[] | "\(.name)  (\(.type))\n    \(.description[0:160])"'
+fi

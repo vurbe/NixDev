@@ -1,0 +1,13 @@
+--- a/modules/features/ssh.nix
++++ b/modules/features/ssh.nix
+@@ -149,6 +149,10 @@
+             Match User ${pairUser}
+               ForceCommand ${exe} _table
+               ${lib.optionalString cfg.screenCode "AuthenticationMethods publickey,keyboard-interactive"}
++
++            # Drop sessions whose other end has gone away.
++            ClientAliveInterval 30
++            ClientAliveCountMax 4
+           '';
+         };
+         environment.etc."ssh/nixmass-keys" = {

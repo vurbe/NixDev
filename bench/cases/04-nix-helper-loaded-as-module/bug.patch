@@ -1,0 +1,62 @@
+--- a/modules/features/office.nix
++++ b/modules/features/office.nix
+@@ -29,27 +29,7 @@
+     { pkgs, lib, ... }:
+     let
+       pageLimit = 20;
+-      pdf = pkgs.writeShellApplication {
+-        name = "nixmass-pdf";
+-        runtimeInputs = [
+-          pkgs.poppler-utils
+-          pkgs.gawk
+-          pkgs.util-linux
+-        ];
+-        text = ''
+-          # Each file on its own; a reader is detached so it outlives this.
+-          open() { setsid -f "$@" >/dev/null 2>&1; }
+-          [ $# -gt 0 ] || { open ${lib.getExe pkgs.kdePackages.okular}; exit 0; }
+-          for f in "$@"; do
+-            pages=$(pdfinfo "$f" 2>/dev/null | awk '/^Pages:/ { print $2 }') || pages=""
+-            if [ -n "$pages" ] && [ "$pages" -lt ${toString pageLimit} ]; then
+-              open ${lib.getExe pkgs.onlyoffice-desktopeditors} "$f"
+-            else
+-              open ${lib.getExe pkgs.kdePackages.okular} "$f"
+-            fi
+-          done
+-        '';
+-      };
++      pdf = import ./office-pdf.nix { inherit pkgs lib pageLimit; };
+       pdfDesktop = pkgs.makeDesktopItem {
+         name = "nixmass-pdf";
+         desktopName = "PDF (by page count)";
+--- a/modules/features/office-pdf.nix
++++ b/modules/features/office-pdf.nix
+@@ -0,0 +1,28 @@
++# nixmass-pdf: counts a PDF's pages and hands it to one of two readers.
++# Called by office.nix, which passes in everything it reads.
++{
++  pkgs,
++  lib,
++  pageLimit,
++}:
++pkgs.writeShellApplication {
++  name = "nixmass-pdf";
++  runtimeInputs = [
++    pkgs.poppler-utils
++    pkgs.gawk
++    pkgs.util-linux
++  ];
++  text = ''
++    # Each file on its own; a reader is detached so it outlives this.
++    open() { setsid -f "$@" >/dev/null 2>&1; }
++    [ $# -gt 0 ] || { open ${lib.getExe pkgs.kdePackages.okular}; exit 0; }
++    for f in "$@"; do
++      pages=$(pdfinfo "$f" 2>/dev/null | awk '/^Pages:/ { print $2 }') || pages=""
++      if [ -n "$pages" ] && [ "$pages" -lt ${toString pageLimit} ]; then
++        open ${lib.getExe pkgs.onlyoffice-desktopeditors} "$f"
++      else
++        open ${lib.getExe pkgs.kdePackages.okular} "$f"
++      fi
++    done
++  '';
++}

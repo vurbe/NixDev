@@ -1,0 +1,8 @@
+{
+  "category": "build",
+  "title": "Optimised builds lose their own compiler flags",
+  "symptom": "Since I simplified the recipes, optimised packages that bring compiler flags of\ntheir own (NIX_CFLAGS_COMPILE in `env`) fail to build: their -D and -Wno-error\nflags are gone, only our -march is left. Packages without flags of their own build\nas before. Thousands of those are already built, so their recipes must not change\nby a single byte.",
+  "files": [
+    "modules/features/_recompile/recipes.nix"
+  ]
+}

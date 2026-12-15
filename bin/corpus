@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# corpus: text to tune a local model on later, from the pinned nixpkgs.
+#
+#   bin/corpus [out.jsonl]   default: ${XDG_DATA_HOME:-~/.local/share}/nixdev-llm/corpus.jsonl
+#
+# One {"path","license","text"} per line: every NixOS module and VM test, the
+# two kinds of file written here. nixpkgs is MIT and maintained by people.
+# Deliberately not included: this workspace, NixMass, the drafts and the
+# session transcripts. They are largely Claude's output, which is not to be
+# used to train another model.
+#
+# The tuning itself is not set up: an 8 GB Pascal card cannot train a 35B
+# model. It needs a rented GPU, or a much smaller model.
+set -euo pipefail
+ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+out="${1:-${XDG_DATA_HOME:-$HOME/.local/share}/nixdev-llm/corpus.jsonl}"
+mkdir -p "$(dirname "$out")"
+
+src="$(nix eval --impure --raw --expr "(builtins.getFlake \"path:$("$ROOT/bin/nx" -C "$ROOT" --src)\").inputs.nixpkgs.outPath")"
+cd "$src"
+# Generated files and data tables teach nothing: nothing over 60 KB.
+# shellcheck disable=SC2016 # $ARGS is jq's
+find nixos/modules nixos/tests -name '*.nix' -size -60k -print0 | sort -z |
+  xargs -0 -n 200 jq -Rsc --null-input '
+    $ARGS.positional[] | {path: ., license: "MIT"}' --args |
+  while IFS= read -r line; do
+    path="$(jq -r .path <<<"$line")"
+    jq -c --rawfile text "$path" '. + {text: $text}' <<<"$line"
+  done > "$out.tmp"
+mv "$out.tmp" "$out"
+echo "$out: $(wc -l < "$out") files, $(du -h "$out" | cut -f1)"

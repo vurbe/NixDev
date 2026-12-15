@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# claude[:model]  Claude Code, headless, reading and editing but running nothing.
+# Uses the account's quota: 15 sessions a run.
+set -euo pipefail
+model=(); [[ -z "${1:-}" ]] || model=(--model "$1")
+claude -p "${model[@]}" --output-format json --permission-mode acceptEdits \
+  --allowedTools Read Edit Write Grep Glob --disallowedTools Bash WebFetch WebSearch Task \
+  --strict-mcp-config < "$BENCH_TASK" > "$BENCH_OUT/reply.json"
+jq '{prompt_tokens: (.usage.input_tokens + .usage.cache_read_input_tokens + .usage.cache_creation_input_tokens),
+  output_tokens: .usage.output_tokens, rounds: .num_turns}' "$BENCH_OUT/reply.json" > "$BENCH_OUT/usage.json"

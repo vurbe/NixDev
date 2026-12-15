@@ -1,0 +1,82 @@
+--- a/modules/features/trustline.nix
++++ b/modules/features/trustline.nix
+@@ -0,0 +1,79 @@
++# libtrustline: reads lines of the ssh trust table (features/ssh.nix) from C,
++# plain or deflated, for status bars and the like; and trustline, a program that
++# counts the trusted machines with it.
++_: {
++  perSystem =
++    { pkgs, lib, ... }:
++    let
++      libtrustline = pkgs.stdenv.mkDerivation {
++        pname = "libtrustline";
++        version = "1";
++        dontUnpack = true;
++        buildInputs = [ pkgs.zlib ];
++        header = ''
++          #pragma once
++          #include <zlib.h>
++          /* Trusted machines in an open table. */
++          int trustline_count(gzFile table);
++        '';
++        source = ''
++          #include "trustline.h"
++          #include <string.h>
++          int trustline_count(gzFile table) {
++            char line[512];
++            int n = 0;
++            while (gzgets(table, line, sizeof line)) n += strstr(line, " ok ") != 0;
++            return n;
++          }
++        '';
++        pc = ''
++          Name: trustline
++          Description: Reads the nixmass-ssh trust table
++          Version: 1
++          Requires: zlib
++          Libs: -L''${libdir} -ltrustline
++          Cflags: -I''${includedir}
++        '';
++        passAsFile = [
++          "header"
++          "source"
++          "pc"
++        ];
++        buildPhase = ''
++          cp "$headerPath" trustline.h
++          cp "$sourcePath" trustline.c
++          $CC -O2 -fPIC -shared -o libtrustline.so trustline.c -lz
++        '';
++        installPhase = ''
++          install -Dm755 -t $out/lib libtrustline.so
++          install -Dm644 -t $out/include trustline.h
++          mkdir -p $out/lib/pkgconfig
++          { echo "libdir=$out/lib"; echo "includedir=$out/include"; cat "$pcPath"; } > $out/lib/pkgconfig/trustline.pc
++        '';
++      };
++    in
++    {
++      packages = lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
++        inherit libtrustline;
++        trustline = pkgs.stdenv.mkDerivation {
++          pname = "trustline";
++          version = "1";
++          src = pkgs.writeText "main.c" ''
++            #include <stdio.h>
++            #include <trustline.h>
++            int main(int argc, char **argv) {
++              gzFile t = argc > 1 ? gzopen(argv[1], "rb") : 0;
++              if (!t) return 1;
++              printf("%d\n", trustline_count(t));
++              return 0;
++            }
++          '';
++          dontUnpack = true;
++          nativeBuildInputs = [ pkgs.pkg-config ];
++          buildInputs = [ libtrustline ];
++          buildPhase = "$CC -o trustline $src $(pkg-config --cflags --libs trustline)";
++          installPhase = "install -Dm755 trustline $out/bin/trustline";
++        };
++      };
++    };
++}

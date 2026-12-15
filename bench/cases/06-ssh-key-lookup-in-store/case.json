@@ -1,0 +1,9 @@
+{
+  "category": "ssh",
+  "title": "sshd refuses to run the key lookup",
+  "symptom": "After a small clean-up of the ssh feature no machine lets another in any more:\nevery login is refused, also between machines that trust each other. The table is\nfine, and `nixmass-ssh _keys plswork ssh-ed25519 <key>` run by hand prints the\nkey. The journal of sshd says:\n\n    error: Unsafe AuthorizedKeysCommand\n    \"/nix/store/...-nixmass-ssh/bin/nixmass-ssh\": bad ownership or modes for\n    directory /nix/store",
+  "files": [
+    "modules/features/ssh.nix",
+    "modules/features/_ssh/tool.nix"
+  ]
+}

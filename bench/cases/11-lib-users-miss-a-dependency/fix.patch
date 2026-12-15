@@ -1,0 +1,11 @@
+--- b/modules/features/trustline.nix
++++ c/modules/features/trustline.nix
+@@ -9,7 +9,7 @@
+         pname = "libtrustline";
+         version = "1";
+         dontUnpack = true;
+-        buildInputs = [ pkgs.zlib ];
++        propagatedBuildInputs = [ pkgs.zlib ]; # trustline.h and trustline.pc name it
+         header = ''
+           #pragma once
+           #include <zlib.h>

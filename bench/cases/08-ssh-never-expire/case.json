@@ -1,0 +1,9 @@
+{
+  "category": "ssh",
+  "title": "trustDays = 0 locks everybody out",
+  "symptom": "One machine is often away for months, so I set nixmass.ssh.trustDays = 0 on\nhorses, which is documented as \"never expires\". `nixmass-ssh` on horses lists\neveryone as trusted, yet horses now refuses every login, from machines it heard\nfrom a minute ago too. With trustDays = 30 they get in.",
+  "files": [
+    "modules/features/ssh.nix",
+    "modules/features/_ssh/tool.nix"
+  ]
+}

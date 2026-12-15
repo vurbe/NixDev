@@ -1,0 +1,8 @@
+{
+  "category": "nix",
+  "title": "The inner module config hides the flake one",
+  "symptom": "I added a small file, /etc/nixmass/theme, that says which machine this is and its\naccent colour. It needs the host name, so I let the module take `config`. Now no\nhost evaluates:\n\n    error: attribute 'theme' missing\n       at /nix/store/...-source/modules/theme.nix\n\nThe theme itself has not changed and every other feature still reads it. Keep\nthe new file.",
+  "files": [
+    "modules/theme.nix"
+  ]
+}

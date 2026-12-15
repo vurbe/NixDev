@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+# draft: ask the local model for a first attempt at a task. Changes nothing.
+#
+#   bin/draft [-C repo] [-m model] [-t tokens] [-T tokens] [--json] <task | @taskfile> [file]...
+#
+#   -C repo    repo the files are in (default: NixMass)
+#   -m model   a model bin/llm knows (default: the one running, else qwen4)
+#   -t tokens  longest answer (default 4096)
+#   -T tokens  most thinking before it (default 3000; 0: none). A little
+#              thinking is what makes the drafts good: 11 of 15 in bin/bench
+#              against 4 without
+#   --json     {"draft","seconds","prompt_tokens","output_tokens","truncated"}
+#              (the contract is draftJson in mcp/contracts.ts)
+#   <file>     files to show the model, relative to the repo
+#
+# The model reads the rule books and context.md, then the files, then the
+# task, and answers with a plan and a unified diff. The answer is a guess: it
+# is checked and corrected before anything is edited (CLAUDE.md, "Draft
+# first"). Everything stays on this machine; bin/llm serves 127.0.0.1 only.
+#
+# The rule books come first and in a fixed order so the server's prompt cache
+# holds across calls: the first draft of a session pays for reading them.
+set -euo pipefail
+ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+
+repo="$ROOT/NixMass" model="" tokens=4096 think=3000 json=0
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -C) repo="$(cd "$2" && pwd)"; shift 2 ;;
+    -m) model="$2"; shift 2 ;;
+    -t) tokens="$2"; shift 2 ;;
+    -T) think="$2"; shift 2 ;;
+    --json) json=1; shift ;;
+    --) shift; break ;;
+    -*) sed -n '2,16p' "$0" >&2; exit 2 ;;
+    *) break ;;
+  esac
+done
+[[ $# -ge 1 ]] || { sed -n '2,16p' "$0" >&2; exit 2; }
+task="$1"; shift
+if [[ "$task" == @* ]]; then task="$(cat "${task#@}")"; fi
+[[ -n "$task" ]] || { echo "draft: empty task" >&2; exit 2; }
+
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+
+{
+  echo "You draft changes to a NixOS flake and its tooling for a senior engineer who checks every line."
+  echo "Answer with: (1) a plan of at most five lines, (2) one unified diff in a diff code block, with paths relative to the repository, (3) a list of every option, package or path you are not certain exists."
+  echo "Follow the rules below. Never invent an option name silently: list it under (3). Change only what the task needs."
+  for f in "$ROOT/NixMass/CLAUDE.md" "$ROOT/CLAUDE.md" "$ROOT/context.md"; do
+    printf '\n===== %s =====\n' "${f#"$ROOT/"}"
+    cat "$f"
+  done
+} > "$tmp/system"
+
+{
+  for f in "$@"; do
+    path="$(realpath -e -- "$repo/$f")" || exit 2
+    [[ "$path" == "$repo"/* ]] || { echo "draft: $f is outside $repo" >&2; exit 2; }
+    printf '===== %s =====\n' "$f"
+    cat "$path"
+    echo
+  done
+  printf '===== TASK =====\n%s\n' "$task"
+} > "$tmp/user"
+
+url="$("$ROOT/bin/llm" start ${model:+"$model"})"
+jq -n --rawfile s "$tmp/system" --rawfile u "$tmp/user" --argjson n "$tokens" --argjson think "$think" '{
+  model: "local",
+  messages: [{role: "system", content: $s}, {role: "user", content: $u}],
+  max_tokens: ($n + $think)
+} + if $think > 0 then {
+  temperature: 1.0, top_p: 0.95, top_k: 20, thinking_budget_tokens: $think,
+  chat_template_kwargs: {enable_thinking: true, reasoning_effort: "low"}
+} else {
+  temperature: 0.2, top_p: 0.9, chat_template_kwargs: {enable_thinking: false}
+} end' > "$tmp/request"
+
+began=$SECONDS
+if ! curl -sS --fail-with-body -m 1200 -H 'Content-Type: application/json' \
+  -d @"$tmp/request" "$url/v1/chat/completions" > "$tmp/reply"; then
+  echo "draft: the model server refused the request:" >&2
+  head -c 2000 "$tmp/reply" >&2
+  exit 1
+fi
+
+jq --argjson sec "$((SECONDS - began))" '{
+  draft: .choices[0].message.content,
+  seconds: $sec,
+  prompt_tokens: .usage.prompt_tokens,
+  output_tokens: .usage.completion_tokens,
+  truncated: (.choices[0].finish_reason == "length")
+}' "$tmp/reply" > "$tmp/result"
+if ((json)); then
+  cat "$tmp/result"
+else
+  jq -r '.draft, "\n-- \(.output_tokens) tokens in \(.seconds) s\(if .truncated then ", CUT OFF at the limit" else "" end)"' "$tmp/result"
+fi

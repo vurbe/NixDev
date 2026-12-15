@@ -1,0 +1,8 @@
+{
+  "category": "build",
+  "title": "A script check that fails on one-drive machines",
+  "symptom": "ILoveYou does not build. `nix flake check` passes and so does the evaluation.\n\n    nixmass-tpm-enroll> In /nix/store/...-nixmass-tpm-enroll/bin/nixmass-tpm-enroll line 32:\n    nixmass-tpm-enroll> for dev in /dev/disk/by-uuid/...; do\n    nixmass-tpm-enroll>            ^-- SC2043 (warning): This loop will only ever run once. Bad quoting or missing glob/expansion?\n\naaa fails the same way. A machine with two encrypted drives must still have both\nenrolled.",
+  "files": [
+    "modules/features/luks-tpm.nix"
+  ]
+}

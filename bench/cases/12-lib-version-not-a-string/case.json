@@ -1,0 +1,8 @@
+{
+  "category": "library",
+  "title": "A library function given a version that is no string",
+  "symptom": "The optimised-package list no longer evaluates on machines that have Ruby\nsomewhere in their packages:\n\n    error: expected a string but found a set\n       \u2026 while calling the 'splitVersion' builtin\n       at /nix/store/...-source/modules/features/_recompile/recipes.nix\n\nand if I leave Ruby out, a package whose version is empty stops it with\n\"'builtins.head' called on an empty list\". Packages that already have a recipe must\nkeep exactly that recipe: they are built, and any change rebuilds them.",
+  "files": [
+    "modules/features/_recompile/recipes.nix"
+  ]
+}

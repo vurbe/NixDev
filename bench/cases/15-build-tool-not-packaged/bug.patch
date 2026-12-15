@@ -1,0 +1,10 @@
+--- a/modules/features/office.nix
++++ b/modules/features/office.nix
+@@ -32,7 +32,6 @@
+       pdf = pkgs.writeShellApplication {
+         name = "nixmass-pdf";
+         runtimeInputs = [
+-          pkgs.poppler-utils
+           pkgs.gawk
+           pkgs.util-linux
+         ];
