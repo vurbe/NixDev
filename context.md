@@ -120,7 +120,7 @@ Levels: E = evaluates, B = builds, V = VM test passed, H = ran on hardware.
 | `recompile` (per-host `-march` packages) | done | `fetch`/`where`/`clean` V; `apply` and a full swap untested |
 | `recompile` load-aware dispatch (`jobs` + `load`) | done 2026-12-13 | the worker run by hand on throwaway derivations, serial vs gated vs load-capped, and a graceful stop with 12 in flight; not yet switched on a machine |
 | `install` (`sudo ./install.sh <host>`) | done 2026-12-13 | partitioning V for all hosts (`test-install`); `nixos-install` step untested |
-| First password = host name | done 2026-12-13 | E; TPM-enrol guard untested on a machine |
+| First password = host name | done 2026-12-13, switch from another NixOS repaired 2026-12-15 | V (`test-login`: fresh, switched, greeter); TPM-enrol guard untested on a machine |
 | `ssh` trust table (`nixmass-ssh`) | done 2026-12-13 | V with three VMs (`test-ssh`); mDNS, timer, desktop notification untested |
 | `windows-vm` launcher (`nixmass-winapp`, RemoteApp, `runOn`) | done 2026-12-13 | B; usage and no-VM paths run by hand; never met a real Windows |
 | `ILoveYou` on Plasma, MT7925 rule in `wifi` | done 2026-12-13 | E |
@@ -232,7 +232,13 @@ Nix and NixOS:
   one attribute per test file (`test-<name>`).
 - `writeShellApplication` shellchecks at build time. Nix-interpolated names
   trip SC2154, backticks inside single quotes SC2016: `excludeShellChecks`.
-- userborn honours `initialPassword` (checked in the pinned nixpkgs).
+- userborn honours `initialPassword` only for an account with no shadow
+  entry. On a switch from a perl-managed NixOS the /etc overlay hides the old
+  shadow file and `userborn-import-legacy` writes locked stubs (`!*`), so
+  nobody can log in; `rust-userland` drops those stubs first. The live file
+  is `/.rw-etc/upper/shadow`; older generations use the one underneath.
+- tuigreet passes `--cmd` on unquoted: one word only. With `--remember` it
+  fills in the last user, so a test must clear `/var/cache/tuigreet`.
 - perl's `crypt()` verifies yescrypt hashes, which is how the TPM-enrol
   guard compares a shadow hash to the host name.
 - `/nix/store` is group-writable, so sshd rejects an `AuthorizedKeysCommand`
@@ -344,6 +350,13 @@ Nothing is in progress. Not started, and only if the user asks:
 Newest first. One entry per task: what changed, how it was verified, where
 it ended up.
 
+- **2026-12-15, nobody could log in to `ILoveYou` (session on `horses`).**
+  Cause in Traps (userborn); reproduced in a VM, not read off the laptop.
+  `rust-userland` drops the stubs before userborn runs; new `test-login`
+  (lockout, repair, recovery, kept passwords, fresh install, real greeter).
+  Recovery: STARTUP.md section 2. Verified: `test-login`, `bin/check` PASS.
+  Not verified: on the laptop. Draft came too late. NixMass `6540c499`, pushed.
+
 - **2026-12-15, bigger model, NPU and iGPU, `bin/bench` (session on `horses`).**
   `bench/`: 15 planted bugs, `selftest` ok on all. Solved, one run each:
   Qwen4 without thinking 4, with option hits added 4, thinking capped at
@@ -445,20 +458,13 @@ it ended up.
   Traps: a feature imported twice needs a module `key`; Vulkan lists the
   iGPU first (`GGML_VK_VISIBLE_DEVICES`). B, `nixmass-transcribe` run.
 
-- **2026-12-13, caches and browser profiles on `horses`' Optane.** Host
-  file: tmpfiles make `/nix/fast/plswork/{cache,zen,helium}` and link
-  `~/.cache`, `~/.config/zen`, `~/.config/net.imput.helium` to them (`L`,
-  never replacing what exists; move by hand once, commands in the host
-  file). No `~/.zen` link: it would switch Zen to a new profile. Nix 2.34
-  already builds in `/nix/var/nix/builds`, on the Optane. Verified:
-  `bin/check` PASS; rules run against a scratch root. Not switched.
+- **2026-12-13, caches and browser profiles on `horses`' Optane**, linked by
+  tmpfiles (commands for the one-time move are in the host file); no
+  `~/.zen` link, it would switch Zen to a new profile. `bin/check` PASS.
 
-- **2026-12-13, rebuild warnings and a `horses` review.** The recompile walk
-  steps from nodejs to nodejs-slim without reading its deprecated attributes;
-  root's old channel links go through tmpfiles, `install.sh` passes
-  `--no-channel-copy`; horses' hardware read off the machine. Verified:
-  `bin/check`; four hosts evaluate without a warning. Not verified:
-  `--no-channel-copy` in a real install. NixMass `d5acb0e2`.
+- **2026-12-13, rebuild warnings and a `horses` review.** NixMass `d5acb0e2`.
+  Old channel links removed by tmpfiles, `--no-channel-copy` in the installer
+  (untested in a real install); hardware read off the machine.
 
 - **2026-12-13, Claude Code from the flake, NixMass dev shell, bash LSP.**
   Pin `claude-code` in both flakes, `modules/devshell.nix`, `.envrc`, direnv
@@ -470,9 +476,7 @@ it ended up.
   by hand on throwaway derivations (56.5 s serial, 6.4 s at 12/20).
 
 - **2026-12-13, QWERTY on `ILoveYou`.** NixMass `65a8e324`: the Yoga no
-  longer imports `kanata`; `aaa` and `horses` keep Hands Down Neu. Verified:
-  `bin/check`; `services.kanata.enable` per host. `systemctl stop
-  kanata-default` gives QWERTY until reboot.
+  longer imports `kanata`; `aaa` and `horses` keep Hands Down Neu.
 
 - **2026-12-13, hardware research, Plasma on `ILoveYou`, QuickBooks
   launcher.** NixMass `65a8e324`. `aaa` whole-drive layout; `ILoveYou` on
