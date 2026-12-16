@@ -339,9 +339,8 @@ Nothing is in progress. Not started, and only if the user asks:
   drive. The installer's `kind = "partition"` target is no longer used by
   any host and no longer covered by `test-install`.
 - `ILoveYou`: switch, `nixmass-gdrive login`, open a company file from W:.
-- `NixMass/STARTUP.md`: the user's edits, pushed 2026-12-16, bring back older
-  text in section 6, drop the login recovery from section 2 and append notes:
-  ask before restoring (the old text is in `6d022e75`).
+- `_windows-vm/winapp.nix`: its "No virtual machine" message still says `sudo
+  nixmass-windows-vm`; the tool refuses sudo.
 - Windows VM: decide whether `ILoveYou` should use `runOn = "horses"`.
 - `horses`: compare the Optane's firmware (E201HPS2) with Intel's last 905P
   release. Optional: AV1/VP9 video decode on the idle Arrow Lake iGPU
@@ -363,6 +362,10 @@ Nothing is in progress. Not started, and only if the user asks:
 
 Newest first. One entry per task: what changed, how it was verified, where
 it ended up.
+
+- **2026-12-16, `STARTUP.md` repaired.** Login recovery back in section 2,
+  hands-off Windows setup in section 6, untested list corrected, pasted chat
+  text removed (last in NixMass `0b2f0e7f`). Documents only; pushed.
 
 - **2026-12-16, QuickBooks from its icon, Google Drive (on `ILoveYou`).** The
   icon failed on a wrong path (now `QBWPro.exe`, watched as `QBW.EXE`: new
