@@ -8,7 +8,7 @@ items in or out of "Open", and record any new trap. Rules live in `CLAUDE.md`
 and `NixMass/CLAUDE.md`; this file is state and know-how, not rules. When the
 two disagree, the code and the rule books win and this file gets fixed.
 
-Last updated: 2026-12-16.
+Last updated: 2026-12-20.
 
 ## Where things are
 
@@ -123,7 +123,8 @@ Levels: E = evaluates, B = builds, V = VM test passed, H = ran on hardware.
 | First password = host name | done 2026-12-13, switch from another NixOS repaired 2026-12-15 | V (`test-login`: fresh, switched, greeter); TPM-enrol guard untested on a machine |
 | `ssh` trust table (`nixmass-ssh`) | done 2026-12-13 | V with three VMs (`test-ssh`); mDNS, timer, desktop notification untested |
 | `windows-vm` launcher (`nixmass-winapp`, RemoteApp, `runOn`) | done 2026-12-13, repaired 2026-12-16 | H on `ILoveYou` (QuickBooks opens, closing sleeps, reopening wakes); `runOn` untested |
-| `googledrive` (rclone mount, `nixmass-gdrive`) | done 2026-12-16 | B; sign-in and mount never run |
+| `winboat` (WinBoat + rootless Podman, `nixmass-winboat`) | done 2026-12-20 | H on `ILoveYou` with Podman from the store: install from Tiny11, open/close/shutdown six times with Character Map, WinBoat's window sees it. Not switched; QuickBooks not installed in it |
+| `googledrive` (rclone mount, `nixmass-gdrive`, menu entry) | done 2026-12-16, entry 2026-12-20 | B; sign-in and mount never run |
 | `ILoveYou` on Plasma, MT7925 rule in `wifi` | done 2026-12-13 | E |
 | `horses` installed and running; Optane queue rules, 990 PRO APST off | done 2026-12-13 | H (read back from `/sys` on the machine) |
 | Stale root channels removed by tmpfiles; installer passes `--no-channel-copy` | done 2026-12-13 | E; takes effect at the next switch |
@@ -170,8 +171,12 @@ Levels: E = evaluates, B = builds, V = VM test passed, H = ran on hardware.
   under Wine; distrobox/docker run Linux programs; dockur/WinBoat are the
   same KVM machine in a container. So the libvirt VM stays and
   `nixmass-winapp` shows single programs through FreeRDP RemoteApp. The
-  Windows login lives in the user's keyring. WinApps/WinBoat were not added
-  as inputs: the launcher is about 100 lines and uses the VM already there.
+  Windows login lives in the user's keyring. On 2026-12-20 the user asked
+  for WinBoat on `ILoveYou`: feature `winboat`, from nixpkgs (no new pin).
+  WinBoat 0.9.2 cannot start one program from a command or an icon, so
+  `nixmass-winboat` does that on WinBoat's container; `windows-vm` stays for
+  the other hosts and, without icons, on `ILoveYou` until QuickBooks works.
+  Podman rootless, not Docker: no root-equivalent group.
 - **`ILoveYou` keeps gnome-keyring under Plasma** (`kwalletrc` stops KWallet
   claiming the Secret Service), because the TPM keyring unlock after a
   fingerprint login depends on it. `markov` uses KWallet (no fingerprint).
@@ -317,6 +322,8 @@ Nix and NixOS:
   `writeShellApplication`'s shellcheck, which `nix flake check` does not.
 
 - Nix's `path:` does not follow a symlink to a flake: use the real directory.
+- Qt's SVG reader (Plasma wallpapers) draws `oklab()` colours black: in
+  Typst write mixed colours as `rgb(color.mix(space: rgb, ..).to-hex())`.
 - Dolphin 26.08 takes a key for a service menu only from the user's
   `dolphinui.rc` (`servicemenu_<file>::<action>`); `version="1"` in it makes
   Dolphin keep its own menus and read only the keys.
@@ -327,6 +334,29 @@ Nix and NixOS:
   socket unless told: give a topology. A VM that slept keeps its address after
   the DHCP lease is gone: ask the guest agent (`domifaddr --source agent`).
 - Windows may refuse to start a program from W: ("no recognized file system").
+- WinBoat/dockur (met on `ILoveYou`): FreeRDP 3.31 sometimes hangs on a
+  connection Windows has closed (socket in CLOSE-WAIT, SIGTERM ignored), so
+  the launcher watches the guest's `/rdp/status` and kills it. `podman start`
+  leaves `rootlessport` running with every inherited fd: close a lock fd
+  first (`9>&-`). Windows does not reconnect a remembered drive letter in a
+  new RDP session: `net use` each time. The share is not reachable in the
+  first seconds after boot: never name a script on it as the RemoteApp
+  program. A second RDP login as the same user takes over the first one's
+  session: no probing while the user is in Windows. The container's clock is UTC and
+  Windows reads it as local time: mount `/etc/localtime`. Rootless Podman
+  runs from the store on a NixOS host that has subuids, before any switch.
+  `--device <directory>` is frozen into the device files there at creation,
+  and the container never starts again once one is unplugged: bind the
+  directory as a volume.
+- The shell's directory may be `~/NixMass`, the symlink: `cd ..` from there
+  is `~`, not the workspace. A config file for fastfetch must name its modules.
+- KWin scripts: the fields of `window.frameGeometry` cannot be set and there
+  is no `Qt.rect`; assign a new `{x, y, width, height}`. Test one live with
+  `qdbus org.kde.KWin /Scripting loadScript <file> <name>`, then `run`.
+- Windows signs an only, passwordless account in on its console at boot, and
+  a passwordless RDP login is then a second session (refused, or thrown out
+  a minute later): deny it "log on locally". Test a change to Windows' login
+  across a restart. QMP (`port 7149`) `screendump` shows the console.
 - niri refuses software renderers on a TTY: in a VM, nest it in cage
   (`tests/clipboard.nix`). `pgrep -f` in a test script matches itself.
 
@@ -338,7 +368,15 @@ Nothing is in progress. Not started, and only if the user asks:
   (`nvme0n1p3`-`p5`, about 98 GB); `install.sh aaa` now erases the whole
   drive. The installer's `kind = "partition"` target is no longer used by
   any host and no longer covered by `test-install`.
-- `ILoveYou`: switch, `nixmass-gdrive login`, open a company file from W:.
+- `ILoveYou`: after the next switch, use the fingerprint for a few days
+  (cancel a prompt, suspend, battery) and read `journalctl -b -u fprintd |
+  grep died`: it should be empty.
+- `ILoveYou`: switch again (scale follows the screen); open a company file
+  from W: in the WinBoat Windows; then drop
+  `windows-vm` from the host and delete the old image. Click "Google Drive".
+- After the 2026-12-20 pin move: noctalia 5 on `aaa` and `horses` is
+  unseen (bar layout, lock, the niri binds); every host's tuned packages
+  are stale and the recompile queue starts over; the other hosts' kernels.
 - `_windows-vm/winapp.nix`: its "No virtual machine" message still says `sudo
   nixmass-windows-vm`; the tool refuses sudo.
 - Windows VM: decide whether `ILoveYou` should use `runOn = "horses"`.
@@ -363,136 +401,92 @@ Nothing is in progress. Not started, and only if the user asks:
 Newest first. One entry per task: what changed, how it was verified, where
 it ended up.
 
-- **2026-12-16, `STARTUP.md` repaired.** Login recovery back in section 2,
-  hands-off Windows setup in section 6, untested list corrected, pasted chat
-  text removed (last in NixMass `0b2f0e7f`). Documents only; pushed.
+- **2026-12-20, fingerprint driver reviewed (on `ILoveYou`).** No better
+  driver: libfprint master still lists 06cb:00be as unsupported, synaTudor
+  upstream is where the pin is (2025-06). The machine's journal, five days:
+  33 fprintd starts, 21 matches, 17 host crashes, 16 of them the same abort
+  at every close (libgcc_s not loadable in the sandbox), one after a
+  cancelled prompt. Six fixes vendored as `_fingerprint/tudor-*.patch` from
+  upstream PRs 72, 74, 75, 76 (first commit of each of the last two) and the
+  fork acidroper/synaTudor: libgcc preload, `restart_syscall` in seccomp
+  (glibc is 2.44 here), USB pipe abort, retry instead of abort on a bad
+  capture, new host after a dead one, D-Bus unsubscribe. Not taken: PR 76's
+  reopen after resume (sensor awake on battery), PR 67 (WinAPI timed waits,
+  untested on this sensor), PR 73 (everything folded together, 1,500 lines).
+  `test-fingerprint` PASS with a new assertion, `bin/check` PASS. No sudo in
+  the session, so nothing ran on the real sensor. No draft (model does not
+  fit). Not switched, not committed.
 
-- **2026-12-16, QuickBooks from its icon, Google Drive (on `ILoveYou`).** The
-  icon failed on a wrong path (now `QBWPro.exe`, watched as `QBW.EXE`: new
-  option `process`) and on an expired lease. VM: one socket, `cache=none`,
-  `freePageReporting`, setup CDs removed, no console autologon, QuickBooks'
-  silent autostart moved to `C:\ProgramData\nixmass-disabled-startup`; the same
-  in `create.nix`/`nixmass.ps1` for new VMs. `~/Documents/Quickbooks` moved to
-  `~/Windows/Quickbooks` (link left behind). New feature `googledrive`. The
-  new launcher was run against the real VM: open, close, sleep, wake.
-  `bin/check` PASS. Pushed, rebased onto `6d022e75`; not switched. No draft
-  (model does not fit).
+- **2026-12-20, Windows would not start; no Windows password; windows open
+  left/right (on `ILoveYou`).** "cannot stat /dev/bus/usb/003/005": see Traps;
+  `_winboat/tool.nix` binds `/dev/bus/usb` as a volume and `renew` remakes an
+  older container. `run.ps1` removes the account's password, the launcher
+  then sends none: done on the real Windows (first proved on a throwaway
+  account), logged in with the new launcher. `plasma`: KWin script
+  `nixmass-pages` (`_plasma/pages.js`), run in the live KWin: right, left,
+  right beside a window on the left; a RemoteApp window was placed once,
+  Notepad's restored windows muddied the rest, QuickBooks not tried.
+  After the switch QuickBooks would not reopen ("another user is signed in"):
+  see Traps; `run.ps1` denies the account console sign-in. Run on the real
+  Windows: restart, login at once, 80 s, no prompt. QuickBooks itself not opened.
+  `bin/check` PASS. No draft (model does not fit). Switched by the user before
+  this last fix; not committed.
 
-- **2026-12-15, how nix builds, reviewed (session on `horses`).** One shared
-  nixpkgs instance (`NixMass/modules/nixpkgs.nix`) instead of one per host:
-  evaluating `horses` 17.3 -> 12.9 s, `nix flake check` 12.6 -> 9 s. The
-  installer embeds only `flake.nix`, `.tack` and `modules`, so documents no
-  longer rebuild it or rerun `test-install`. `bin/check --build` is one
-  `nix build` for all hosts. The four toplevels and the other three VM tests
-  keep their derivation paths; `test-install` and `bin/check` PASS;
-  `--build` only dry-run. The edits were aider's (3 tasks, 2.5 min; layout
-  corrected by hand); delegating is now the default in `CLAUDE.md`.
-  Not changed, unmeasured: `max-jobs = auto` with `cores = 0` on `horses`
-  (up to 20 builds of 20 threads). NixMass `6d022e75`, pushed
-  (rebased onto the laptop's `6ecb24b2`; derivations compared again).
+- **2026-12-20, task bar pins, lock screen (on `ILoveYou`).**
+  `nixmass.plasma.pins`, told to plasmashell at every login; script run
+  live, service only built; NixMass `373c2457`, pushed. Lock screen:
+  `_wallpaper/lock.typ` through `/etc/xdg/kscreenlockerrc`; seen with
+  `kscreenlocker_greet --testing`. `bin/check` PASS.
 
-- **2026-12-15, Windows VM on `ILoveYou`: Tiny11.** The Tiny11 ISO compared
-  with Microsoft's of the same build: no added programs, only registry edits;
-  Edge and WebView2 gone. `create.nix` and `nixmass.ps1` handle it. Three
-  failures met and fixed (swtpm as `tss`, pool on `/nix/store`, `grep -q`
-  under pipefail). `test-windows-vm`, `bin/check`, toplevel build. Windows
-  itself not installed yet: needs a switch first. NixMass pushed.
+- **2026-12-20, wallpaper (on `ILoveYou`).** Feature `wallpaper`: the frog
+  greenhouse of the user's desk mat, redrawn by hand as Typst code
+  (`_wallpaper/{frogs,shapes}.typ`, 280 lines, two pen widths), SVG at build
+  time. Tracing the photo (three attempts) was rejected by the user as
+  blurry and overcomplicated: do not trace, draw. Built and set live; the
+  service is evaluated only. `bin/check` PASS. NixMass `eb2c14cb`, pushed.
 
-- **2026-12-15, Dolphin on `ILoveYou`, arrow keys (session on `ILoveYou`).**
-  The laptop's `~/NixMass` (git only, uncommitted work in it) moved to
-  `~/Projects/NixDev/NixMass`, jj set up in both, rebased onto `6540c499`;
-  `~/NixMass` is a symlink, which `path:` does not follow. New feature
-  `dolphin`: Sushi on Space, KDE Partition Manager; PDFs open in OnlyOffice
-  there. Mod+arrows and Mod+Ctrl+arrows swapped in `niri` and `plasma-keys`
-  (HJKL as before). Verified: `test-dolphin`, `test-plasma-keys` (it
-  presses no arrows), `bin/check` PASS, the toplevel builds. No draft: the
-  local model does not fit this laptop. NixMass `70ae485f`, pushed; not switched.
+- **2026-12-20, boot splash, terminal colours, fastfetch robot (on `ILoveYou`).**
+  `splash` (Plymouth script theme from `_splash/mark.py`; `fastboot` now
+  `mkDefault false`), on `ILoveYou` only. Neither link the user gave could be
+  fetched (Reddit refused by the tool, IconScout 403): the mark and its
+  motion are from memory of Claude's logo, the poster from pasted images.
+  Palette `robot` (`terminalPalette`) for kitty, the console, the splash and
+  tuigreet (seen in a throwaway VM; `test-login` not rerun); fastfetch logo stitched
+  from two pastes, caption, fan and card painted out, square; no title row.
+  `test-splash` PASS (screenshots looked at), kitty and fastfetch seen in a
+  test window, `bin/check` PASS. Not switched. NixMass `879e587c`, pushed with
+  everything else of the day (the robot image included, the user's decision).
 
-- **2026-12-15, nobody could log in to `ILoveYou` (session on `horses`).**
-  Cause in Traps (userborn); reproduced in a VM, not read off the laptop.
-  `rust-userland` drops the stubs before userborn runs; new `test-login`
-  (lockout, repair, recovery, kept passwords, fresh install, real greeter).
-  Recovery: STARTUP.md section 2. Verified: `test-login`, `bin/check` PASS.
-  Not verified: on the laptop. Draft came too late. NixMass `6540c499`, pushed.
+- **2026-12-20, WinBoat for QuickBooks on `ILoveYou` (session on `ILoveYou`).**
+  New feature `winboat` (`_winboat/`: launcher, first-login script, program
+  wrapper); `windows-vm` got `menu`, off on `ILoveYou`; "Google Drive" menu
+  entry (`nixmass-gdrive open`); the disk image is out of the restic backup.
+  Windows (Tiny11) was installed into the real `~/.winboat` twice with the
+  launcher, 14 minutes each, and is there now, stopped. Found and fixed on
+  the machine: W: not reconnecting, clock 8 h ahead, tiny windows at 210 %
+  (scale now read from kscreen-doctor at each start: 210 on AC, 105 on
+  battery, `nixmass-panel`), FreeRDP hanging after logoff, the lock held by Podman's
+  helper; see Traps. Six open/close cycles clean. The user switched and
+  installed QuickBooks the same day; later fixes run on the machine: the
+  panel pin, an encoded bootstrap that copies the wrapper to `C:\NixMass`,
+  waiting for QuickBooks' patcher, reconnect at a new scale, `conhost
+  --headless`; cold start to QuickBooks' window 28 s. UNRUN: `trim.ps1` as
+  rewritten, `onClose = "pause"`. Then the pin moved: nixpkgs 23bf328
+  (2026-12-16), noctalia 4 -> 5 (config validates, never run),
+  `services.scx-loader`. All four hosts evaluate. NixMass `879e587c`.
 
-- **2026-12-15, bigger model, NPU and iGPU, `bin/bench` (session on `horses`).**
-  `bench/`: 15 planted bugs, `selftest` ok on all. Solved, one run each:
-  Qwen4 without thinking 4, with option hits added 4, thinking capped at
-  3,000 tokens 11; aider 8, with that thinking 10; Qwen3.8-Flash-Next (125B,
-  IQ3_XXS, 84 GB on disk) 10, at 165 s a case against 62. On the three both
-  missed (06, 07, 10), 8,000 tokens of thinking: one each. So `qwen4` stays
-  the default; `bin/draft` and `bin/delegate` now think (3,000). `bin/llm`
-  serves either model and drafts from the context (`ngram-mod`: 24 -> 53
-  tokens/s on edits). NPU: works, runs `bin/lookup` / `option_search` (25,346
-  options indexed in 265 s, 26 ms a query). iGPU: can hold the experts, but is
-  slower than the CPU (9.9 tokens/s all, 14.5 ten layers, 22.2 none); only a
-  fallback for lookup. Bug found in the suite: a DNS outage was scored as a
-  wrong answer; now retried, all answers regraded. Not verified: `claude`
-  setup (costs quota), repeated runs, other machines. Flash-Next's
-  weights were deleted afterwards; `bin/llm fetch flash-next` gets them back.
+- **2026-12-16, QuickBooks from its icon, Google Drive (on `ILoveYou`).**
+  `windows-vm` launcher repaired and run against the real VM; new feature
+  `googledrive`. Pushed onto `6d022e75`.
 
-- **2026-12-15, local model, draft-first (session on `horses`).** Qwen4-35B-A3B
-  (Q4_K_M, 35 GB, `~/.local/share/nixdev-llm`) on upstream llama.cpp b13304
-  (`nix/llama-cpp.nix`, CUDA 12.9 + Vulkan): `bin/llm`, `bin/draft`, MCP tool
-  `draft`, `bin/corpus`; `bin/delegate` moved off the missing LiteLLM harness.
-  Verified: 18k-token prompt at 516 tok/s in, 24 out; two drafts (24 and
-  46 s; one had the `options` mistake now in Traps); an aider edit in a
-  scratch repo (14 s); `mcp` check and `bin/check .` PASS. Not verified:
-  unloading when idle, other machines. Not used: the NPU (no driver in
-  user space, no sign llama.cpp's preview backend runs this model on it);
-  the Intel iGPU failed to load it. No weights tuned.
+- **2026-12-15, Dolphin on `ILoveYou`, arrow keys.** Feature `dolphin`; repo
+  moved to `~/Projects/NixDev/NixMass`. NixMass `70ae485f`.
 
-- **2026-12-14, cursor-clip replaces cliphist on every host.** New feature
-  `clipboard` (imported by `niri`, `plasma`), tack pin `cursor-clip` v1.1.0
-  (nixpkgs' snapshot has no image thumbnails); `nixmass-clipboard` is gone,
-  and with it opening a chosen image in GIMP. Verified: `bin/check` PASS;
-  `test-clipboard` (copied picture's pixels on screen after Super+V, Plasma
-  twice across a reboot, niri nested in cage). `ILoveYou` was already QWERTY
-  (`us`, kanata off): no change. Its full toplevel builds. NixMass `cfaa449e`, pushed; not switched.
+- **2026-12-15, local model and `bin/bench` (on `horses`).** `bin/llm`,
+  `bin/draft`, `bin/corpus`, `bin/delegate` on Qwen4; thinking capped at
+  3,000 tokens scores 11 of 15; Flash-Next no better, deleted.
 
-- **2026-12-14, `nixmass-tpm-enroll` builds with one LUKS drive** (SC2043). `1ba3898a`.
-
-- **2026-12-14, Nautilus, PDFs by page count, displays, recompile quirks
-  (session on `horses`).** NixMass `d5acb0e2`. `filemanager`: Nautilus
-  replaces Dolphin on `aaa` and `horses`; `office`: `nixmass-pdf`; `niri`:
-  `nixmass-displays`; `recompile`: a `quirks` table in `recipes.nix`, `exclude`
-  takes name-major. Verified: `bin/check` PASS, manifests compared, the
-  `horses` toplevel builds, `nixmass-pdf` routing with stubbed readers. Two
-  failed runs of `apply` then fixed it: it refuses a `path:` without flake.nix,
-  asks `nix-store --check-validity`, and swaps only valid outputs the system
-  holds (`applyFrom`). The user ran it: 1,647 of 1,650 swapped in, switch
-  done (H). libvirtd fails, see Traps.
-
-- **2026-12-14, recompile failures (session on `horses`).** First full queue:
-  3,010 built, 24 failed, 13 after the fixes; causes are in Traps (BPF and
-  `-march`, AF_ALG, Qt, a substituter stuck in CLOSE-WAIT). `tune` in
-  `_recompile/recipes.nix` treats BPF builds apart. Manifests of all hosts
-  compared: only the 7 intended recipes changed. NixMass `d5acb0e2`.
-
-- **2026-12-13, programs on `horses`** (`gaming` to `vscodium`). Traps: a feature
-  imported twice needs a `key`; Vulkan lists the iGPU first. B.
-
-- **2026-12-13, `horses`: caches and browser profiles on the Optane** (tmpfiles
-  links; the one-time move is in the host file; no `~/.zen` link, it would
-  switch Zen's profile), old channel links removed. NixMass `d5acb0e2`.
-
-- **2026-12-13, Claude Code from the flake, NixMass dev shell, bash LSP.**
-  Pin `claude-code` in both flakes, `modules/devshell.nix`, `.envrc`, direnv
-  in `terminal`. Verified: both checks, shells build and are entered. Not
-  verified: the bash LSP attaching.
-
-- **2026-12-13, `recompile` fills the CPU.** `_worker` admits by runnable
-  threads (`load`) up to `jobs`; the unit runs at SCHED_IDLE. Verified: run
-  by hand on throwaway derivations (56.5 s serial, 6.4 s at 12/20).
-
-- **2026-12-13, QWERTY on `ILoveYou`** (no `kanata`). NixMass `65a8e324`.
-- **2026-12-13, Plasma on `ILoveYou`, `aaa` whole-drive, `nixmass-winapp`.**
-  NixMass `65a8e324`. `bin/check`, `test-install`; nothing against Windows.
-
-- **2026-12-13, MCP server, 500-line limit, workspace tooling.** `mcp/`,
-  `bin/sizes`, `bin/vmtest`, two skills, this file; NixMass `3d59d693` splits
-  `ssh` and `recompile`, derivation paths identical. Both checks pass.
-- **2026-12-13, NixMass `d4d547df`.** Install script, first password, ssh
-  trust table (`test-ssh`, `test-install`); 4 KiB LUKS alignment on `aaa`.
-- **2026-12-12, NixMass `5d5a6ef4`.** Four hosts, features, `STARTUP.md`.
-- **2026-12-11.** Workspace created; NixMass reorganised from an earlier flake.
+- **2026-12-14 and before:** `clipboard` (cursor-clip from its own pin,
+  `test-clipboard`; NixMass `cfaa449e`), `filemanager`, `nixmass-pdf`,
+  `nixmass-displays`, recompile `quirks`, `apply` run by the user on `horses`
+  (1,647 of 1,650 swapped in, H); Plasma on `ILoveYou`, `aaa` whole-drive.
