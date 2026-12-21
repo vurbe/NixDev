@@ -8,7 +8,7 @@ items in or out of "Open", and record any new trap. Rules live in `CLAUDE.md`
 and `NixMass/CLAUDE.md`; this file is state and know-how, not rules. When the
 two disagree, the code and the rule books win and this file gets fixed.
 
-Last updated: 2026-12-20.
+Last updated: 2026-12-21.
 
 ## Where things are
 
@@ -175,7 +175,7 @@ Levels: E = evaluates, B = builds, V = VM test passed, H = ran on hardware.
   for WinBoat on `ILoveYou`: feature `winboat`, from nixpkgs (no new pin).
   WinBoat 0.9.2 cannot start one program from a command or an icon, so
   `nixmass-winboat` does that on WinBoat's container; `windows-vm` stays for
-  the other hosts and, without icons, on `ILoveYou` until QuickBooks works.
+  the other hosts; `ILoveYou` dropped it once QuickBooks worked in WinBoat.
   Podman rootless, not Docker: no root-equivalent group.
 - **`ILoveYou` keeps gnome-keyring under Plasma** (`kwalletrc` stops KWallet
   claiming the Secret Service), because the TPM keyring unlock after a
@@ -357,6 +357,13 @@ Nix and NixOS:
   a passwordless RDP login is then a second session (refused, or thrown out
   a minute later): deny it "log on locally". Test a change to Windows' login
   across a restart. QMP (`port 7149`) `screendump` shows the console.
+- FreeRDP 3.34 drops window sizes Windows sends within 1 s of the last: never
+  resize a RemoteApp window twice in a second. Windows caches the listing of
+  the share: files made on Linux are seen through a FileSystemWatcher only,
+  under a new name each. `/rdp/status` answers 500 when nobody is signed in.
+- A screen to test on: `kwin_wayland --virtual --xwayland` in its own
+  `dbus-run-session`, `kscreen-doctor addCustomMode` for 1080p; FreeRDP aborts
+  on its 0 mm size (preload `XRRGetMonitors`).
 - niri refuses software renderers on a TTY: in a VM, nest it in cage
   (`tests/clipboard.nix`). `pgrep -f` in a test script matches itself.
 
@@ -371,15 +378,13 @@ Nothing is in progress. Not started, and only if the user asks:
 - `ILoveYou`: after the next switch, use the fingerprint for a few days
   (cancel a prompt, suspend, battery) and read `journalctl -b -u fprintd |
   grep died`: it should be empty.
-- `ILoveYou`: switch again (scale follows the screen); open a company file
-  from W: in the WinBoat Windows; then drop
-  `windows-vm` from the host and delete the old image. Click "Google Drive".
+- `ILoveYou`: after the switch, look at boot splash, greeter and loading
+  screen in a row; the old VM's image (`/var/lib/libvirt/images/`) is the
+  user's to delete. Click "Google Drive".
 - After the 2026-12-20 pin move: noctalia 5 on `aaa` and `horses` is
   unseen (bar layout, lock, the niri binds); every host's tuned packages
   are stale and the recompile queue starts over; the other hosts' kernels.
-- `_windows-vm/winapp.nix`: its "No virtual machine" message still says `sudo
-  nixmass-windows-vm`; the tool refuses sudo.
-- Windows VM: decide whether `ILoveYou` should use `runOn = "horses"`.
+- `_windows-vm/winapp.nix`: "No virtual machine" still says `sudo`; it refuses sudo.
 - `horses`: compare the Optane's firmware (E201HPS2) with Intel's last 905P
   release. Optional: AV1/VP9 video decode on the idle Arrow Lake iGPU
   (the 1070 Ti has no AV1); not done, it needs testing at the desk.
@@ -398,8 +403,44 @@ Nothing is in progress. Not started, and only if the user asks:
 
 ## Work log
 
-Newest first. One entry per task: what changed, how it was verified, where
-it ended up.
+Newest first, one entry per task: what changed, how verified, where it is.
+
+- **2026-12-21, task bar pins; why the wallpaper vanished (on `ILoveYou`).**
+  `nixmass.plasma.pins` now holds the order the user made by hand (compared
+  with the live bar). Wallpaper: at first login `nixmass-wallpaper` ran in
+  the second Plasma started, reported success and wrote its mark, but Plasma
+  kept the previous store path; the weekly `nix-gc` (00:14) deleted that,
+  and plasmashell's crash at 00:51 reloaded it. The service now asks
+  Plasma, replaces only NixMass's own old paths, and marks a version done
+  once Plasma's file names it: four cases run on the live desktop, not at a
+  login. `bin/check` PASS. Committed in five parts, not pushed or switched.
+
+- **2026-12-21, WinBoat: lost clicks, resizing, small buttons (on
+  `ILoveYou`).** Clicks were lost because Windows was paused in the middle of
+  its sign-out, and because the launcher holds its lock 20 s after a close:
+  it now waits for the sign-out, passes clicks on through a file, retries a
+  session that dies young. `pages.js` waits for a Windows window to settle and
+  puts it back after a reconnect. Child windows' buttons 48x27, were 31x17;
+  QuickBooks' own title bar cannot be enlarged (its bitmaps; no KWin title
+  bar either). Run with the real Windows in a nested KWin: 4K/1080p/4K same
+  size, clicks 0-40 s after a close all open (1-7 s), QuickBooks opened
+  without a company file. My tests once took over the user's open QuickBooks:
+  ask first. `bin/check` PASS. Not switched, not committed.
+
+- **2026-12-20, no desktop icons (on `ILoveYou`).** QuickBooks and WhatsApp
+  are in the menu and task bar only; old links are removed at login.
+
+- **2026-12-20, black splash, the spark as Plasma's loading screen (on
+  `ILoveYou`).** `splash`: background black (a literal, explained in the
+  file) at boot; the loading screen after the greeter keeps the greeter's
+  `#2a2426` (the user's choice after trying both); `windows-vm` dropped from the
+  host (QuickBooks proven in WinBoat; old image not deleted); `mark.py` also writes
+  `Splash.qml`, a ksplash theme inside `packages.splash`, named by
+  `/etc/xdg/ksplashrc` (an absolute store path works as `Theme=`, no
+  `systemPackages` needed). Seen with `ksplashqml --test`, also through the
+  settings file alone; `test-splash` rerun; `bin/check` PASS. Not switched,
+  not at a real login. Boot: 12.3 s (firmware 4.0, loader 1.7, kernel 0.7,
+  initrd 2.5, userspace 3.4).
 
 - **2026-12-20, fingerprint driver reviewed (on `ILoveYou`).** No better
   driver: libfprint master still lists 06cb:00be as unsupported, synaTudor
@@ -407,15 +448,9 @@ it ended up.
   33 fprintd starts, 21 matches, 17 host crashes, 16 of them the same abort
   at every close (libgcc_s not loadable in the sandbox), one after a
   cancelled prompt. Six fixes vendored as `_fingerprint/tudor-*.patch` from
-  upstream PRs 72, 74, 75, 76 (first commit of each of the last two) and the
-  fork acidroper/synaTudor: libgcc preload, `restart_syscall` in seccomp
-  (glibc is 2.44 here), USB pipe abort, retry instead of abort on a bad
-  capture, new host after a dead one, D-Bus unsubscribe. Not taken: PR 76's
-  reopen after resume (sensor awake on battery), PR 67 (WinAPI timed waits,
-  untested on this sensor), PR 73 (everything folded together, 1,500 lines).
-  `test-fingerprint` PASS with a new assertion, `bin/check` PASS. No sudo in
-  the session, so nothing ran on the real sensor. No draft (model does not
-  fit). Not switched, not committed.
+  upstream PRs 72, 74, 75, 76 and the fork acidroper/synaTudor. Not taken:
+  PR 76's reopen after resume, PR 67 (untested on this sensor), PR 73.
+  `test-fingerprint` PASS; nothing ran on the real sensor. NixMass `cb062dca`.
 
 - **2026-12-20, Windows would not start; no Windows password; windows open
   left/right (on `ILoveYou`).** "cannot stat /dev/bus/usb/003/005": see Traps;
@@ -423,39 +458,16 @@ it ended up.
   older container. `run.ps1` removes the account's password, the launcher
   then sends none: done on the real Windows (first proved on a throwaway
   account), logged in with the new launcher. `plasma`: KWin script
-  `nixmass-pages` (`_plasma/pages.js`), run in the live KWin: right, left,
-  right beside a window on the left; a RemoteApp window was placed once,
-  Notepad's restored windows muddied the rest, QuickBooks not tried.
+  `nixmass-pages` (`_plasma/pages.js`), run in the live KWin.
   After the switch QuickBooks would not reopen ("another user is signed in"):
   see Traps; `run.ps1` denies the account console sign-in. Run on the real
   Windows: restart, login at once, 80 s, no prompt. QuickBooks itself not opened.
   `bin/check` PASS. No draft (model does not fit). Switched by the user before
   this last fix; not committed.
 
-- **2026-12-20, task bar pins, lock screen (on `ILoveYou`).**
-  `nixmass.plasma.pins`, told to plasmashell at every login; script run
-  live, service only built; NixMass `373c2457`, pushed. Lock screen:
-  `_wallpaper/lock.typ` through `/etc/xdg/kscreenlockerrc`; seen with
-  `kscreenlocker_greet --testing`. `bin/check` PASS.
-
-- **2026-12-20, wallpaper (on `ILoveYou`).** Feature `wallpaper`: the frog
-  greenhouse of the user's desk mat, redrawn by hand as Typst code
-  (`_wallpaper/{frogs,shapes}.typ`, 280 lines, two pen widths), SVG at build
-  time. Tracing the photo (three attempts) was rejected by the user as
-  blurry and overcomplicated: do not trace, draw. Built and set live; the
-  service is evaluated only. `bin/check` PASS. NixMass `eb2c14cb`, pushed.
-
-- **2026-12-20, boot splash, terminal colours, fastfetch robot (on `ILoveYou`).**
-  `splash` (Plymouth script theme from `_splash/mark.py`; `fastboot` now
-  `mkDefault false`), on `ILoveYou` only. Neither link the user gave could be
-  fetched (Reddit refused by the tool, IconScout 403): the mark and its
-  motion are from memory of Claude's logo, the poster from pasted images.
-  Palette `robot` (`terminalPalette`) for kitty, the console, the splash and
-  tuigreet (seen in a throwaway VM; `test-login` not rerun); fastfetch logo stitched
-  from two pastes, caption, fan and card painted out, square; no title row.
-  `test-splash` PASS (screenshots looked at), kitty and fastfetch seen in a
-  test window, `bin/check` PASS. Not switched. NixMass `879e587c`, pushed with
-  everything else of the day (the robot image included, the user's decision).
+- **2026-12-20, looks (on `ILoveYou`):** task bar pins and lock screen
+  (`373c2457`), `wallpaper` in Typst (`eb2c14cb`; tracing the photo was
+  rejected), `splash`, palette `robot`, fastfetch robot (`879e587c`).
 
 - **2026-12-20, WinBoat for QuickBooks on `ILoveYou` (session on `ILoveYou`).**
   New feature `winboat` (`_winboat/`: launcher, first-login script, program
@@ -475,12 +487,8 @@ it ended up.
   (2026-12-16), noctalia 4 -> 5 (config validates, never run),
   `services.scx-loader`. All four hosts evaluate. NixMass `879e587c`.
 
-- **2026-12-16, QuickBooks from its icon, Google Drive (on `ILoveYou`).**
-  `windows-vm` launcher repaired and run against the real VM; new feature
-  `googledrive`. Pushed onto `6d022e75`.
-
-- **2026-12-15, Dolphin on `ILoveYou`, arrow keys.** Feature `dolphin`; repo
-  moved to `~/Projects/NixDev/NixMass`. NixMass `70ae485f`.
+- **2026-12-16:** `windows-vm` launcher repaired on the real VM, feature
+  `googledrive` (`6d022e75`). **2026-12-15:** feature `dolphin` (`70ae485f`).
 
 - **2026-12-15, local model and `bin/bench` (on `horses`).** `bin/llm`,
   `bin/draft`, `bin/corpus`, `bin/delegate` on Qwen4; thinking capped at
