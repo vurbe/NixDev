@@ -8,7 +8,7 @@ items in or out of "Open", and record any new trap. Rules live in `CLAUDE.md`
 and `NixMass/CLAUDE.md`; this file is state and know-how, not rules. When the
 two disagree, the code and the rule books win and this file gets fixed.
 
-Last updated: 2026-12-21.
+Last updated: 2026-12-23.
 
 ## Where things are
 
@@ -124,7 +124,8 @@ Levels: E = evaluates, B = builds, V = VM test passed, H = ran on hardware.
 | `ssh` trust table (`nixmass-ssh`) | done 2026-12-13 | V with three VMs (`test-ssh`); mDNS, timer, desktop notification untested |
 | `windows-vm` launcher (`nixmass-winapp`, RemoteApp, `runOn`) | done 2026-12-13, repaired 2026-12-16 | H on `ILoveYou` (QuickBooks opens, closing sleeps, reopening wakes); `runOn` untested |
 | `winboat` (WinBoat + rootless Podman, `nixmass-winboat`) | done 2026-12-20 | H on `ILoveYou` with Podman from the store: install from Tiny11, open/close/shutdown six times with Character Map, WinBoat's window sees it. Not switched; QuickBooks not installed in it |
-| `googledrive` (rclone mount, `nixmass-gdrive`, menu entry) | done 2026-12-16, entry 2026-12-20 | B; sign-in and mount never run |
+| `googledrive` (rclone mount, `nixmass-gdrive`, menu entry) | done 2026-12-16, entry 2026-12-20 | H (signed in and mounted) |
+| `googledrive.copies` (QuickBooks folder to the Drive) | done 2026-12-21 | V (`test-googledrive`); H once by hand, from the store; timer not yet switched on |
 | `ILoveYou` on Plasma, MT7925 rule in `wifi` | done 2026-12-13 | E |
 | `horses` installed and running; Optane queue rules, 990 PRO APST off | done 2026-12-13 | H (read back from `/sys` on the machine) |
 | Stale root channels removed by tmpfiles; installer passes `--no-channel-copy` | done 2026-12-13 | E; takes effect at the next switch |
@@ -350,6 +351,8 @@ Nix and NixOS:
   directory as a volume.
 - The shell's directory may be `~/NixMass`, the symlink: `cd ..` from there
   is `~`, not the workspace. A config file for fastfetch must name its modules.
+- Plasma puts `~/.config/kdedefaults` before `/etc/xdg`: a default there for
+  anything a global theme sets (ksplashrc, kwinrc, kdeglobals) is never seen.
 - KWin scripts: the fields of `window.frameGeometry` cannot be set and there
   is no `Qt.rect`; assign a new `{x, y, width, height}`. Test one live with
   `qdbus org.kde.KWin /Scripting loadScript <file> <name>`, then `run`.
@@ -357,6 +360,13 @@ Nix and NixOS:
   a passwordless RDP login is then a second session (refused, or thrown out
   a minute later): deny it "log on locally". Test a change to Windows' login
   across a restart. QMP (`port 7149`) `screendump` shows the console.
+- FreeRDP without `/multimon` gives Windows one screen, the one it thinks the
+  pointer is on: beyond it nothing is drawn or clicked. KWin's `_NET_WORKAREA`
+  is wrong with two scales (patched out, `_winboat/freerdp-workarea.patch`).
+  Reconnect only once `/rdp/status` says false, or Windows refuses.
+- `podman start` passes on every open fd: close ALL lock fds (8 and 9).
+- xdotool on the live Plasma raises a permission dialog; in a nested KWin send
+  events with `XSendEvent` (pointer does not move there).
 - FreeRDP 3.34 drops window sizes Windows sends within 1 s of the last: never
   resize a RemoteApp window twice in a second. Windows caches the listing of
   the share: files made on Linux are seen through a FileSystemWatcher only,
@@ -364,6 +374,18 @@ Nix and NixOS:
 - A screen to test on: `kwin_wayland --virtual --xwayland` in its own
   `dbus-run-session`, `kscreen-doctor addCustomMode` for 1080p; FreeRDP aborts
   on its 0 mm size (preload `XRRGetMonitors`).
+- polkit's "Not Authorized" for a program of the active user: read its
+  `/proc/<pid>/cgroup`. `0::/` means something moved it out of the session
+  (ananicy-cpp's `cgroup_realtime_workaround` did that to KWin).
+- Plasma scripting: reading `height` (or any look) of a panel whose screen is
+  unplugged crashes plasmashell 6.8.4; check `p.screen < screenCount` first.
+- The external screen's preferred mode, 3440x1440@49.99, was not in use
+  (probably KWin passing over modes below 50 Hz; not checked). `kscreen-doctor` setting mode and positions also
+  swapped the screens' priorities: give `output.<x>.priority.<n>` as well.
+- The kernel has one console for all screens, as large as the smallest, in the
+  upper left corner of the others. A changed scale shows a Wayland client's old
+  picture in that corner until it redraws.
+- Test shells have `DISPLAY` set, for which plymouthd ignores udev: `env -u`.
 - niri refuses software renderers on a TTY: in a VM, nest it in cage
   (`tests/clipboard.nix`). `pgrep -f` in a test script matches itself.
 
@@ -375,12 +397,17 @@ Nothing is in progress. Not started, and only if the user asks:
   (`nvme0n1p3`-`p5`, about 98 GB); `install.sh aaa` now erases the whole
   drive. The installer's `kind = "partition"` target is no longer used by
   any host and no longer covered by `test-install`.
-- `ILoveYou`: after the next switch, use the fingerprint for a few days
+- `ILoveYou`: test both cameras with the covers open. The external one reset
+  itself three times when plugged in (`-71` in the kernel log).
+- `ILoveYou`: unlock the lock screen with a finger, with and without suspend; use the fingerprint for a few days
   (cancel a prompt, suspend, battery) and read `journalctl -b -u fprintd |
   grep died`: it should be empty.
 - `ILoveYou`: after the switch, look at boot splash, greeter and loading
-  screen in a row; the old VM's image (`/var/lib/libvirt/images/`) is the
-  user's to delete. Click "Google Drive".
+  screen in a row, lid open with the monitor; click QuickBooks' icon while it
+  is closed, open and minimised; the old VM's image (`/var/lib/libvirt/images/`) is the
+  user's to delete.
+- `ILoveYou`: after the switch, close QuickBooks and see `nixmass-gdrive
+  status` report the copy. `_windows-vm/winapp.nix` still lacks `/multimon`.
 - After the 2026-12-20 pin move: noctalia 5 on `aaa` and `horses` is
   unseen (bar layout, lock, the niri binds); every host's tuned packages
   are stale and the recompile queue starts over; the other hosts' kernels.
@@ -405,87 +432,59 @@ Nothing is in progress. Not started, and only if the user asks:
 
 Newest first, one entry per task: what changed, how verified, where it is.
 
-- **2026-12-21, task bar pins; why the wallpaper vanished (on `ILoveYou`).**
-  `nixmass.plasma.pins` now holds the order the user made by hand (compared
-  with the live bar). Wallpaper: at first login `nixmass-wallpaper` ran in
-  the second Plasma started, reported success and wrote its mark, but Plasma
-  kept the previous store path; the weekly `nix-gc` (00:14) deleted that,
-  and plasmashell's crash at 00:51 reloaded it. The service now asks
-  Plasma, replaces only NixMass's own old paths, and marks a version done
-  once Plasma's file names it: four cases run on the live desktop, not at a
-  login. `bin/check` PASS. Committed in five parts, not pushed or switched.
+- **2026-12-23, startup screens off-centre, QuickBooks' icon (on `ILoveYou`).**
+  Greeter in cage + foot on one screen (`oneScreen`); the spark's middle asked
+  for at every picture; `nixmass-panel` waits for the loading screen. New
+  `test-startup` PASS (login box was 18% high before; old spark script fails
+  the late-screen case), `test-splash`, `test-login` PASS. Lost clicks of Dec 22
+  were the leaked lock, already fixed in generation 49; now no podman call gets
+  a lock, a dead launcher's lock is replaced, a click raises the window. Main
+  window transparent until placed. Tried with stand-ins (nested KWin, fake
+  podman), not with QuickBooks, which was in use. `bin/check` PASS, host
+  builds. No draft (model does not fit). Not switched. NixMass `ac0c4070`.
 
-- **2026-12-21, WinBoat: lost clicks, resizing, small buttons (on
-  `ILoveYou`).** Clicks were lost because Windows was paused in the middle of
-  its sign-out, and because the launcher holds its lock 20 s after a close:
-  it now waits for the sign-out, passes clicks on through a file, retries a
-  session that dies young. `pages.js` waits for a Windows window to settle and
-  puts it back after a reconnect. Child windows' buttons 48x27, were 31x17;
-  QuickBooks' own title bar cannot be enlarged (its bitmaps; no KWin title
-  bar either). Run with the real Windows in a nested KWin: 4K/1080p/4K same
-  size, clicks 0-40 s after a close all open (1-7 s), QuickBooks opened
-  without a company file. My tests once took over the user's open QuickBooks:
-  ask first. `bin/check` PASS. Not switched, not committed.
+- **2026-12-21, QuickBooks on two screens, copy to Google Drive (on
+  `ILoveYou`).** Windows only knew the laptop's screen, so on the external one
+  QuickBooks stopped short and its X was cut off: `/multimon`, FreeRDP patch,
+  reconnect when screens change, `pages.js` keeps a maximised window off the
+  task bar. Also: after a cold start Podman held the program's lock, so later
+  clicks did nothing. Old and new launcher compared with the real Windows in a
+  nested two-screen KWin; X clicked, closes. Once a repaint ghost after a move,
+  not in six more. `googledrive.copies`: `test-googledrive` PASS; run by
+  hand it waited for the open QuickBooks, then sent; checksums agree. `bin/check` PASS, host builds.
+  No draft (model does not fit). Not switched. NixMass `ac0c4070`.
 
-- **2026-12-20, no desktop icons (on `ILoveYou`).** QuickBooks and WhatsApp
-  are in the menu and task bar only; old links are removed at login.
+- **2026-12-21, second screen, printer, cameras (on `ILoveYou`).** External
+  Samsung ran at 2560x1440, now 3440x1440@50 (its only native mode over this
+  link; saved by KWin, not in the flake). Task bar and picture on every
+  screen: `panelOnEveryScreen`, `nixmass-screens.target`; `test-screens` PASS,
+  scripts run on the live desktop. Feature `printer` (M2020): one page sent,
+  job done, paper not seen by me; `test-printer` PASS. Both cameras stream but
+  dark (lens covers?). Keyboard and mouse listed and enabled in KWin, key
+  presses not tested. `bin/check` PASS, host builds. The splash and lock-screen
+  fixes below were already in the running system. No draft (model does not
+  fit). Not switched. NixMass `ac0c4070`.
 
-- **2026-12-20, black splash, the spark as Plasma's loading screen (on
-  `ILoveYou`).** `splash`: background black (a literal, explained in the
-  file) at boot; the loading screen after the greeter keeps the greeter's
-  `#2a2426` (the user's choice after trying both); `windows-vm` dropped from the
-  host (QuickBooks proven in WinBoat; old image not deleted); `mark.py` also writes
-  `Splash.qml`, a ksplash theme inside `packages.splash`, named by
-  `/etc/xdg/ksplashrc` (an absolute store path works as `Theme=`, no
-  `systemPackages` needed). Seen with `ksplashqml --test`, also through the
-  settings file alone; `test-splash` rerun; `bin/check` PASS. Not switched,
-  not at a real login. Boot: 12.3 s (firmware 4.0, loader 1.7, kernel 0.7,
-  initrd 2.5, userspace 3.4).
+- **2026-12-21, earlier (on `ILoveYou`), all in the running system.** Own
+  `XDG_CONFIG_DIRS` for `plasma-ksplash`; ananicy-cpp's workaround off
+  (fingerprint at the lock screen); the wallpaper service checks Plasma's file.
 
-- **2026-12-20, fingerprint driver reviewed (on `ILoveYou`).** No better
-  driver: libfprint master still lists 06cb:00be as unsupported, synaTudor
-  upstream is where the pin is (2025-06). The machine's journal, five days:
-  33 fprintd starts, 21 matches, 17 host crashes, 16 of them the same abort
-  at every close (libgcc_s not loadable in the sandbox), one after a
-  cancelled prompt. Six fixes vendored as `_fingerprint/tudor-*.patch` from
-  upstream PRs 72, 74, 75, 76 and the fork acidroper/synaTudor. Not taken:
-  PR 76's reopen after resume, PR 67 (untested on this sensor), PR 73.
-  `test-fingerprint` PASS; nothing ran on the real sensor. NixMass `cb062dca`.
+- **2026-12-21, WinBoat:** lost clicks, resizing, buttons 48x27. My tests once
+  took over the user's open QuickBooks: ask first.
 
+- **2026-12-20, fingerprint driver reviewed (on `ILoveYou`).** Six fixes
+  vendored; not taken: PR 76's reopen after resume, 67, 73 (`cb062dca`).
 - **2026-12-20, Windows would not start; no Windows password; windows open
-  left/right (on `ILoveYou`).** "cannot stat /dev/bus/usb/003/005": see Traps;
-  `_winboat/tool.nix` binds `/dev/bus/usb` as a volume and `renew` remakes an
-  older container. `run.ps1` removes the account's password, the launcher
-  then sends none: done on the real Windows (first proved on a throwaway
-  account), logged in with the new launcher. `plasma`: KWin script
-  `nixmass-pages` (`_plasma/pages.js`), run in the live KWin.
-  After the switch QuickBooks would not reopen ("another user is signed in"):
-  see Traps; `run.ps1` denies the account console sign-in. Run on the real
-  Windows: restart, login at once, 80 s, no prompt. QuickBooks itself not opened.
-  `bin/check` PASS. No draft (model does not fit). Switched by the user before
-  this last fix; not committed.
+  left/right (on `ILoveYou`).** USB as a volume and `renew`; `run.ps1` removes
+  the password and denies console sign-in; KWin script `nixmass-pages`.
 
 - **2026-12-20, looks (on `ILoveYou`):** task bar pins and lock screen
   (`373c2457`), `wallpaper` in Typst (`eb2c14cb`; tracing the photo was
   rejected), `splash`, palette `robot`, fastfetch robot (`879e587c`).
 
-- **2026-12-20, WinBoat for QuickBooks on `ILoveYou` (session on `ILoveYou`).**
-  New feature `winboat` (`_winboat/`: launcher, first-login script, program
-  wrapper); `windows-vm` got `menu`, off on `ILoveYou`; "Google Drive" menu
-  entry (`nixmass-gdrive open`); the disk image is out of the restic backup.
-  Windows (Tiny11) was installed into the real `~/.winboat` twice with the
-  launcher, 14 minutes each, and is there now, stopped. Found and fixed on
-  the machine: W: not reconnecting, clock 8 h ahead, tiny windows at 210 %
-  (scale now read from kscreen-doctor at each start: 210 on AC, 105 on
-  battery, `nixmass-panel`), FreeRDP hanging after logoff, the lock held by Podman's
-  helper; see Traps. Six open/close cycles clean. The user switched and
-  installed QuickBooks the same day; later fixes run on the machine: the
-  panel pin, an encoded bootstrap that copies the wrapper to `C:\NixMass`,
-  waiting for QuickBooks' patcher, reconnect at a new scale, `conhost
-  --headless`; cold start to QuickBooks' window 28 s. UNRUN: `trim.ps1` as
-  rewritten, `onClose = "pause"`. Then the pin moved: nixpkgs 23bf328
-  (2026-12-16), noctalia 4 -> 5 (config validates, never run),
-  `services.scx-loader`. All four hosts evaluate. NixMass `879e587c`.
+- **2026-12-20, WinBoat for QuickBooks on `ILoveYou`.** New feature `winboat`;
+  Tiny11 installed, QuickBooks installed by the user. Then the pin moved:
+  nixpkgs 23bf328 (2026-12-16), noctalia 4 -> 5 (never run). NixMass `879e587c`.
 
 - **2026-12-16:** `windows-vm` launcher repaired on the real VM, feature
   `googledrive` (`6d022e75`). **2026-12-15:** feature `dolphin` (`70ae485f`).
