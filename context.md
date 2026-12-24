@@ -125,7 +125,7 @@ Levels: E = evaluates, B = builds, V = VM test passed, H = ran on hardware.
 | `windows-vm` launcher (`nixmass-winapp`, RemoteApp, `runOn`) | done 2026-12-13, repaired 2026-12-16 | H on `ILoveYou` (QuickBooks opens, closing sleeps, reopening wakes); `runOn` untested |
 | `winboat` (WinBoat + rootless Podman, `nixmass-winboat`) | done 2026-12-20 | H on `ILoveYou` with Podman from the store: install from Tiny11, open/close/shutdown six times with Character Map, WinBoat's window sees it. Not switched; QuickBooks not installed in it |
 | `googledrive` (rclone mount, `nixmass-gdrive`, menu entry) | done 2026-12-16, entry 2026-12-20 | H (signed in and mounted) |
-| `googledrive.copies` (QuickBooks folder to the Drive) | done 2026-12-21 | V (`test-googledrive`); H once by hand, from the store; timer not yet switched on |
+| `googledrive.copies` (QuickBooks folder to the Drive) | done 2026-12-21 | V (`test-googledrive`); H (sent by itself after QuickBooks was closed, 2026-12-23) |
 | `ILoveYou` on Plasma, MT7925 rule in `wifi` | done 2026-12-13 | E |
 | `horses` installed and running; Optane queue rules, 990 PRO APST off | done 2026-12-13 | H (read back from `/sys` on the machine) |
 | Stale root channels removed by tmpfiles; installer passes `--no-channel-copy` | done 2026-12-13 | E; takes effect at the next switch |
@@ -402,12 +402,11 @@ Nothing is in progress. Not started, and only if the user asks:
 - `ILoveYou`: unlock the lock screen with a finger, with and without suspend; use the fingerprint for a few days
   (cancel a prompt, suspend, battery) and read `journalctl -b -u fprintd |
   grep died`: it should be empty.
-- `ILoveYou`: after the switch, look at boot splash, greeter and loading
+- `ILoveYou`: after the next reboot, look at boot splash, greeter and loading
   screen in a row, lid open with the monitor; click QuickBooks' icon while it
   is closed, open and minimised; the old VM's image (`/var/lib/libvirt/images/`) is the
   user's to delete.
-- `ILoveYou`: after the switch, close QuickBooks and see `nixmass-gdrive
-  status` report the copy. `_windows-vm/winapp.nix` still lacks `/multimon`.
+- `_windows-vm/winapp.nix` still lacks `/multimon`.
 - After the 2026-12-20 pin move: noctalia 5 on `aaa` and `horses` is
   unseen (bar layout, lock, the niri binds); every host's tuned packages
   are stale and the recompile queue starts over; the other hosts' kernels.
@@ -441,7 +440,7 @@ Newest first, one entry per task: what changed, how verified, where it is.
   a lock, a dead launcher's lock is replaced, a click raises the window. Main
   window transparent until placed. Tried with stand-ins (nested KWin, fake
   podman), not with QuickBooks, which was in use. `bin/check` PASS, host
-  builds. No draft (model does not fit). Not switched. NixMass `ac0c4070`.
+  builds. No draft (model does not fit). NixMass `ac0c4070`, switched 2026-12-23.
 
 - **2026-12-21, QuickBooks on two screens, copy to Google Drive (on
   `ILoveYou`).** Windows only knew the laptop's screen, so on the external one
@@ -452,7 +451,7 @@ Newest first, one entry per task: what changed, how verified, where it is.
   nested two-screen KWin; X clicked, closes. Once a repaint ghost after a move,
   not in six more. `googledrive.copies`: `test-googledrive` PASS; run by
   hand it waited for the open QuickBooks, then sent; checksums agree. `bin/check` PASS, host builds.
-  No draft (model does not fit). Not switched. NixMass `ac0c4070`.
+  No draft (model does not fit). NixMass `ac0c4070`, switched 2026-12-23.
 
 - **2026-12-21, second screen, printer, cameras (on `ILoveYou`).** External
   Samsung ran at 2560x1440, now 3440x1440@50 (its only native mode over this
@@ -463,7 +462,7 @@ Newest first, one entry per task: what changed, how verified, where it is.
   dark (lens covers?). Keyboard and mouse listed and enabled in KWin, key
   presses not tested. `bin/check` PASS, host builds. The splash and lock-screen
   fixes below were already in the running system. No draft (model does not
-  fit). Not switched. NixMass `ac0c4070`.
+  fit). NixMass `ac0c4070`, switched 2026-12-23.
 
 - **2026-12-21, earlier (on `ILoveYou`), all in the running system.** Own
   `XDG_CONFIG_DIRS` for `plasma-ksplash`; ananicy-cpp's workaround off
